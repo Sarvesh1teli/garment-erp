@@ -1,3 +1,4 @@
+import { ClipboardList, Scissors, Boxes, Truck, WalletCards, CircleAlert, Eye, EyeOff, Users, Building2 } from 'lucide-react';
 import { useJobWork } from '../../shared/JobWorkContext';
 import { schoolOrderHistory } from '../../shared/schoolOrderHistory';
 import type { BulkOrder } from '../../shared/bulkOrders';
@@ -5,16 +6,16 @@ import { readyBalances } from '../../shared/commerce';
 import type { BusinessMode } from '../../shared/commerce';
 import type { ProductionOrder } from '../../shared/GeneralProduction';
 import { useState } from 'react';
-import { Stats, Table } from '../../shared/ui';
+import { Table } from '../../shared/ui';
 import { money } from '../../shared/utils';
 import { useCommerceState, useCommerce } from '../../shared/CommerceContext';
-import type { Assignment, Employee, WorkEntry, SalaryPayment, School, SchoolStock, StockSale, Student } from '../../shared/types';
+import type { Assignment, Employee, WorkEntry, SalaryPayment, Invoice, InvoicePayment, School, SchoolStock, StockSale, Student } from '../../shared/types';
 
 const parseMoney = (value = '') => Number((value.match(/\d[\d,]*(?:\.\d+)?/)?.[0] || '0').replace(/,/g, ''));
 const assignmentQty = (assignment: Assignment) => assignment.works.reduce((sum, work) => sum + work.qty, 0);
 const assignmentDone = (assignment: Assignment) => assignment.works.reduce((sum, work) => sum + Math.min(work.done, work.qty), 0);
 
-export function DashboardPage({ assignments, schools, students, onNavigate }: { assignments: Assignment[]; schools: School[]; students: Student[]; onNavigate?:(page:string,params?:Record<string,unknown>)=>void }) {
+export function DashboardPage({ assignments, schools, students, onNavigate, allowFinancial=true }: { allowFinancial?:boolean; assignments: Assignment[]; schools: School[]; students: Student[]; onNavigate?:(page:string,params?:Record<string,unknown>)=>void }) {
   const commerce=useCommerce();
   const [businessMode]=useCommerceState<BusinessMode>('garment-business-mode','both');
   const [generalOrders]=useCommerceState<ProductionOrder[]>('garment-general-production',[]);
@@ -24,6 +25,9 @@ export function DashboardPage({ assignments, schools, students, onNavigate }: { 
   const workEntries=useJobWork()?.entries||manualWorkEntries;
   const [bulkOrders]=useCommerceState<BulkOrder[]>('garment-bulk-orders',[]);
   const [chartHover,setChartHover] = useState<string|null>(null);
+  const [hideAmounts,setHideAmounts]=useState(true);
+  const [storedInvoices]=useCommerceState<Invoice[]>('garment-invoices',[]);
+  const [storedPayments]=useCommerceState<InvoicePayment[]>('garment-invoice-payments',[]);
   const now = new Date();
   const currentFyStart = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
   const [fy, setFy] = useState(`${currentFyStart}-${String((currentFyStart + 1) % 100).padStart(2, '0')}`);
@@ -109,20 +113,29 @@ export function DashboardPage({ assignments, schools, students, onNavigate }: { 
   const hoveredExpense=expenseSlices.find(row=>row.name===chartHover);
   const chartBackground=expenseSlices.length?`conic-gradient(${expenseSlices.map(row=>`${row.colour} ${row.start}% ${row.end}%`).join(', ')})`:'#e4eeeb';
 
+  const invoices=commerce?.invoices||storedInvoices;
+  const payments=commerce?.payments||storedPayments;
+  const periodBills=invoices.filter(invoice=>inPeriod(invoice.invoiceDate));
+  const paidTotal=periodBills.reduce((sum,invoice)=>sum+payments.filter(payment=>payment.invoiceNo===invoice.invoiceNo&&payment.mode!=='Return credit').reduce((paid,payment)=>paid+Number(payment.amount||0),0),0);
+  const dueTotal=periodBills.reduce((sum,invoice)=>sum+Math.max(0,invoice.totalAmount-payments.filter(payment=>payment.invoiceNo===invoice.invoiceNo).reduce((paid,payment)=>paid+Number(payment.amount||0)+Number(payment.discount||0),0)),0);
+  const cards=[
+    {title:'Active Orders',value:String(businessMode==='shop'?generalOrders.filter(order=>order.lines.some(line=>line.done<line.quantity)).length:activeOrderCount),note:'pending or partly delivered',icon:ClipboardList,tone:'blue',page:'Production',params:{tab:businessMode==='shop'?'general':'school'}},
+    {title:'In Production',value:`${pendingProduction} Pcs`,note:'still to produce',icon:Scissors,tone:'orange',page:'Production',params:{}},
+    {title:'Ready Stock',value:`${readyPieces} Pcs`,note:'available now · all years',icon:Boxes,tone:'green',page:'Inventory',params:{}},
+    {title:'Pending Delivery',value:`${businessMode==='shop'?(commerce?readyBalances(commerce.schoolStock,commerce.customerStock,commerce.sales).reduce((sum,row)=>sum+row.reserved,0):0):pendingDelivery} Pcs`,note:'awaiting delivery',icon:Truck,tone:'purple',page:'Production',params:{}},
+    ...(allowFinancial?[
+      {title:'Paid',value:hideAmounts?'••••':money(paidTotal),note:'towards selected bills',icon:WalletCards,tone:'teal',page:'Billing & Payments',params:{tab:'invoices',status:'All',year:fy,from,to}},
+      {title:'Payment Due',value:hideAmounts?'••••':money(dueTotal),note:'current balance · selected bills',icon:CircleAlert,tone:'red',page:'Billing & Payments',params:{tab:'invoices',status:'Outstanding',year:fy,from,to}}
+    ]:[])
+  ];
   return <section className="content dashboard-page business-dashboard">
-    <div className="dashboard-heading"><div><h1 className="dashboard-colour-title">Garment ERP Dashboard</h1></div><div className="filterbar salary-filter yearwise-filter"><label>Financial Year<select value={fy} onChange={event => changeFy(event.target.value)}><option>{`${currentFyStart}-${String((currentFyStart + 1) % 100).padStart(2, '0')}`}</option><option>{`${currentFyStart - 1}-${String(currentFyStart % 100).padStart(2, '0')}`}</option></select></label><label>From<input type="date" value={from} onChange={event => setFrom(event.target.value)} /></label><label>To<input type="date" value={to} onChange={event => setTo(event.target.value)} /></label></div></div>
-    <Stats className="dashboard-compact-summary" values={[
-      [businessMode==='shop'?'Customers':'Active Schools',String(businessMode==='shop'?customers.filter(row=>(row[5]||'Active')==='Active').length:activeSchools),'active records'],
-      [businessMode==='shop'?'Active Production Orders':'Active School Orders',String(businessMode==='shop'?generalOrders.filter(order=>order.lines.some(line=>line.done<line.quantity)).length:activeOrderCount),'pending or partially delivered'],
-      ['Pending Production',`${pendingProduction} Pcs`,'still to produce'],
-      ['Ready Stock',`${readyPieces} Pcs`,'available for delivery'],
-      ['Pending Delivery',`${businessMode==='shop'?(commerce?readyBalances(commerce.schoolStock,commerce.customerStock,commerce.sales).reduce((sum,row)=>sum+row.reserved,0):0):pendingDelivery} Pcs`,businessMode==='shop'?'reserved for delivery':'ordered pieces remaining'],
-      ['Active Staff',String(employees.filter(employee=>employee.status==='Active').length),'active employees']
-    ]}/>
+    <div className="dashboard-heading"><div><h1 className="dashboard-colour-title">Garment ERP Dashboard</h1><div className="dashboard-title-badges"><span><Building2 size={13}/>{businessMode==='shop'?customers.filter(row=>(row[5]||'Active')==='Active').length:activeSchools} {businessMode==='shop'?'Active Customers':'Active Schools'}</span><span><Users size={13}/>{employees.filter(employee=>employee.status==='Active').length} Active Staff</span></div></div><div className="filterbar salary-filter yearwise-filter"><label>Financial Year<select value={fy} onChange={event => changeFy(event.target.value)}><option>{`${currentFyStart}-${String((currentFyStart + 1) % 100).padStart(2, '0')}`}</option><option>{`${currentFyStart - 1}-${String(currentFyStart % 100).padStart(2, '0')}`}</option></select></label><label>From<input type="date" value={from} onChange={event => setFrom(event.target.value)} /></label><label>To<input type="date" value={to} onChange={event => setTo(event.target.value)} /></label></div></div>
+    {allowFinancial&&<div className="dashboard-amount-controls"><span>Payments show current totals for bills dated in the selected range.</span><button className="outline" onClick={()=>setHideAmounts(value=>!value)}>{hideAmounts?<Eye size={14}/>:<EyeOff size={14}/>} {hideAmounts?'Show amounts':'Hide amounts'}</button></div>}
+    <div className="dashboard-overview-cards" aria-label="Dashboard overview">{cards.map(card=><button type="button" key={card.title} className={`dashboard-overview-card tone-${card.tone}`} onClick={()=>onNavigate?.(card.page,card.params)}><span className="overview-card-icon"><card.icon size={19}/></span><span className="overview-card-copy"><span>{card.title}</span><strong>{card.value}</strong><small>{card.note}</small></span></button>)}</div>
     <div className={`dashboard-main-panels ${businessMode==='shop'?'shop-dashboard-panels':''}`}>
 
 
-    <article className="card dashboard-finance-chart">
+    {allowFinancial&&<article className="card dashboard-finance-chart">
       <div className="cardhead"><div><h2>Expenses by category</h2><p>Expense entries and staff salaries in the selected period</p></div></div>
       <div className="dashboard-finance-chart-body">
         <div className="dashboard-finance-pie-wrap" onMouseLeave={()=>setChartHover(null)}>
@@ -134,7 +147,7 @@ export function DashboardPage({ assignments, schools, students, onNavigate }: { 
           {!expenseSlices.length&&<p>No expenses in the selected period.</p>}
         </div>
       </div>
-    </article>
+    </article>}
 
       <article className="card dashboard-staff-output"><div className="cardhead"><div><h2>Top Staff by Output</h2><p>Work pieces completed in the selected period</p></div></div>{output.slice(0,5).map(row=><div className="dashboard-output-row" key={row.name}><span>{row.name}</span><div className="dashboard-progress-track"><span style={{width:`${row.quantity/(output[0]?.quantity||1)*100}%`,background:'#3b82f6'}}/></div><strong>{row.quantity} pcs</strong></div>)}{!output.length&&<p className="dashboard-empty">No work entries in the selected period.</p>}<div className="dashboard-stock-note"><span>Total staff output</span><b>{totalOutput} work pcs</b></div></article>
       {businessMode!=='shop'&&<article className="card dashboard-order-status">

@@ -161,7 +161,7 @@ function AppWorkspace({ currentUser, onLogout }: AppProps) {
 
       <main>
         <DesktopUpdates />
-        {!allowed(page)?<section className="content"><h2>Access unavailable</h2><p>Ask the Owner to enable a module for your account.</p></section>:page === 'Dashboard' ? <DashboardPage assignments={assignments} schools={schools} students={students} onNavigate={handleNavigate} /> :
+        {!allowed(page)?<section className="content"><h2>Access unavailable</h2><p>Ask the Owner to enable a module for your account.</p></section>:page === 'Dashboard' ? <DashboardPage allowFinancial={allowed('Billing & Payments')} assignments={assignments} schools={schools} students={students} onNavigate={handleNavigate} /> :
           page === 'School Orders' ? <SchoolOrdersPage schools={schools} businessName={companySettings.name} /> :
           page === 'SMS Gateway' ? <GatewaySettingsPage company={companySettings} /> :
           page === 'Customers & Schools' ? <CustomersSchools allowFinancial={allowed('Billing & Payments')} businessMode={businessMode} key={`customers-${customerResetKey}`} company={companySettings} customers={customers} setCustomers={setCustomers} schools={schools} setSchools={setSchools} students={students} garmentPrices={garmentPrices} onNavigate={handleNavigate} navParams={navParams} /> :

@@ -45,12 +45,12 @@ export function MeasurementRequirementEntry({schools,onViewSummary}:{schools:Sch
         <label>Garment type<select value={row.garment} onChange={event=>update(row.id,{garment:event.target.value})}><option value="">Select garment</option>{garmentNamesForGender(catalog.records,row.gender).map(name=><option key={name}>{name}</option>)}</select></label>
         <label>Size<input value={row.size} onChange={event=>update(row.id,{size:event.target.value})} placeholder="e.g. 32"/></label>
         <label>Quantity<input type="number" min="1" step="1" value={row.quantity||''} onChange={event=>update(row.id,{quantity:Number(event.target.value)})}/></label>
-        <button type="button" className="outline" disabled={lines.length===1} aria-label={`Remove row ${index+1}`} onClick={()=>setLines(current=>current.filter(item=>item.id!==row.id))}><Trash2 size={15}/></button>
+        <button type="button" className="work-type-remove-row" disabled={lines.length===1} aria-label={`Remove row ${index+1}`} onClick={()=>setLines(current=>current.filter(item=>item.id!==row.id))}><Trash2 size={15}/></button>
       </div>)}
-      <button type="button" className="outline" onClick={()=>{setLines(current=>{const previous=current[current.length-1];const gender=previous?.gender||'Boys';const garment=garmentNamesForGender(catalog.records,gender).includes(previous?.garment)?previous.garment:'';return [...current,emptyLine(previous?.className,previous?.otherClass,gender,garment)];});setError('');setSaved(null);}}><Plus size={15}/> Add Row</button>
+      <button type="button" className="outline work-type-add-row" onClick={()=>{setLines(current=>{const previous=current[current.length-1];const gender=previous?.gender||'Boys';const garment=garmentNamesForGender(catalog.records,gender).includes(previous?.garment)?previous.garment:'';return [...current,emptyLine(previous?.className,previous?.otherClass,gender,garment)];});setError('');setSaved(null);}}><Plus size={15}/> Add Row</button>
     </fieldset>
     {error&&<p className="stock-form-error" role="alert">{error}</p>}
     {saved&&<div className="requirement-saved" role="status"><span>{saved.rows} rows · {saved.pieces} pieces saved to Production Summary.</span><button type="button" className="outline" onClick={()=>onViewSummary(saved.school,saved.year)}>View Prod Summary</button></div>}
-    <div className="form-actions"><span>{lines.length} rows · {lines.reduce((sum,row)=>sum+(Number.isFinite(row.quantity)?row.quantity:0),0)} pieces</span><button type="button" className="outline" onClick={()=>{setLines([emptyLine()]);setError('');setSaved(null);}}>Clear</button><button type="button" className="primary" onClick={save}><Save size={15}/> Save All</button></div>
+    <div className="form-actions"><span>{lines.length} rows · {lines.reduce((sum,row)=>sum+(Number.isFinite(row.quantity)?row.quantity:0),0)} pieces</span><button type="button" className="outline req-clear-btn" onClick={()=>{setLines([emptyLine()]);setError('');setSaved(null);}}>Clear</button><button type="button" className="primary" onClick={save}><Save size={15}/> Save All</button></div>
   </article>;
 }

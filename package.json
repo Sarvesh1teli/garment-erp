@@ -1,6 +1,6 @@
 {
   "name": "garment-production-erp",
-  "version": "1.0.50",
+  "version": "1.0.52",
   "description": "ThreadFlow offline garment production and billing ERP",
   "author": "Teli Software",
   "private": true,
@@ -84,7 +84,7 @@
       "uninstallDisplayName": "Teli ThreadFlow Garment",
       "deleteAppDataOnUninstall": false,
       "runAfterFinish": true,
-      "artifactName": "ThreadFlow-Setup-1.0.050.${ext}",
+      "artifactName": "ThreadFlow-Setup-1.0.052.${ext}",
       "license": "build/copyright-notice.txt"
     }
   }

@@ -37,7 +37,7 @@ export function CustomerOverview({customer,onBack,onNavigate,allowFinancial=true
   const tabs=['Orders','Job progress','Ready stock','Deliveries',...(allowFinancial?['Bills','Payments','Advances']:[])];
 
   return <section className="customer-overview">
-    <article className="card customer-overview-heading"><div><h2>{name}</h2><p>{customer[0]} · {customer[2]} · {customer[3]||'No phone'} · {customer[4]||'No location'}</p></div><button className="outline" onClick={onBack}>Back to Customers</button></article>
+    <article className="card customer-overview-heading"><div className="customer-heading-details"><h2>{name}</h2><p>{customer.slice(0,1).concat(customer.slice(2,5)).filter(value=>value&&value.trim()!=='-').join(' · ')}</p></div><button className="outline" onClick={onBack}>Back to Customers</button></article>
     <div className="filterbar salary-filter"><label>Financial year<select value={year} onChange={event=>setYear(event.target.value)}>{years.map(value=><option key={value}>{value}</option>)}<option value="All">All years</option></select></label><button className="outline" onClick={()=>onNavigate?.('Production',{tab:'general',productionCustomer:name})}>Open Production</button>{allowFinancial&&<button className="primary" onClick={()=>onNavigate?.('Billing & Payments',{tab:'quick',customer:name})}>Create Bill</button>}</div>
     <Stats values={[
       ['Orders',String(visibleOrders.length),'selected year'],

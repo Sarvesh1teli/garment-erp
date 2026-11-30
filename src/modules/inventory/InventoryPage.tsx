@@ -108,6 +108,8 @@ const [scanHistory,setScanHistory]=useState<{barcode:string;time:string}[]>([]);
   const [itemMenu,setItemMenu]=useState<{row:MaterialRow;top:number;left:number}|null>(null);
   const [editItem,setEditItem]=useState<{original:MaterialRow;code:string;name:string;subcategory:string;unit:string}|null>(null);
   const [editItemError,setEditItemError]=useState('');
+  const [itemDelete,setItemDelete]=useState<{item:InventoryItem;blocked:boolean}|null>(null);
+  useEffect(()=>{if(!itemDelete)return;const close=(event:KeyboardEvent)=>{if(event.key==='Escape')setItemDelete(null)};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);},[itemDelete]);
   useEffect(()=>{
     if(!itemMenu)return;
     const close=()=>setItemMenu(null);
@@ -305,11 +307,13 @@ const [scanHistory,setScanHistory]=useState<{barcode:string;time:string}[]>([]);
       setItems(next);setEditItem(null);setEditItemError('');setMessage('Material item updated. Stock quantities preserved.');
     }catch(error){setEditItemError(error instanceof Error?error.message:'Unable to update material item.');}
   };
-  const deleteItem=(item:InventoryItem)=>{
-    const used=[...normalizedStockIn,...normalizedStockOut].some(row=>row[2]===item[1]&&(row[3]===item[2]||row[3]==='-'));
-    if(used){window.alert('This item/subcategory is used in stock history and cannot be deleted.');return;}
-    if(!window.confirm(`Delete ${item[1]} / ${item[2]}?`))return;
-    setItems(normalizedItems.filter(row=>materialKey(row[1],row[2])!==materialKey(item[1],item[2])));
+  const materialItemUsed=(item:InventoryItem)=>[...normalizedStockIn,...normalizedStockOut].some(row=>row[2]===item[1]&&(row[3]===item[2]||row[3]==='-'));
+  const deleteItem=(item:InventoryItem)=>setItemDelete({item,blocked:materialItemUsed(item)});
+  const confirmItemDelete=()=>{
+    if(!itemDelete)return;
+    if(materialItemUsed(itemDelete.item)){setItemDelete({...itemDelete,blocked:true});return;}
+    setItems(current=>current.filter(row=>materialKey(row[1],row[2])!==materialKey(itemDelete.item[1],itemDelete.item[2])));
+    setItemDelete(null);setMessage('Material item deleted.');
   };
   const itemOptions=materialHeads.map(item=><option key={item[1]} value={item[1]}>{item[0]} - {item[1]}</option>);
 
@@ -976,6 +980,14 @@ const saveScanStockIn=async()=>{
         const rect=event.currentTarget.getBoundingClientRect();
         setItemMenu(current=>current&&materialKey(current.row[1],current.row[2])===materialKey(row[1],row[2])?null:{row:row as MaterialRow,top:Math.max(8,Math.min(rect.bottom+4,window.innerHeight-110)),left:Math.max(8,Math.min(rect.right-150,window.innerWidth-158))});
       }}>Actions <span className="dropdown-arrow"/></button>}/>
+      {itemDelete&&createPortal(<div className="stock-modal-overlay material-entry-overlay material-delete-overlay" onClick={()=>setItemDelete(null)}><article className="card measurement-form entry-modal material-delete-dialog" role="dialog" aria-modal="true" aria-labelledby="material-delete-title" aria-describedby="material-delete-description" onClick={event=>event.stopPropagation()}>
+        <button type="button" className="material-delete-close" aria-label="Close delete dialog" onClick={()=>setItemDelete(null)}><X size={18}/></button>
+        <div className="material-delete-icon"><AlertTriangle size={26}/></div>
+        <h3 id="material-delete-title">{itemDelete.blocked?'Cannot delete item':'Delete item?'}</h3>
+        <p id="material-delete-description">{itemDelete.blocked?'This item is linked to stock history. Keep it to preserve your inventory records.':'Are you sure you want to delete this material item? This action cannot be undone.'}</p>
+        <div className="material-delete-details"><span>{itemDelete.item[0]}</span><strong>{itemDelete.item[1]}</strong><small>{!itemDelete.item[2]||itemDelete.item[2]==='-'?'General':itemDelete.item[2]} · {itemDelete.item[3]}</small></div>
+        <div className="form-actions"><button autoFocus type="button" className="outline" onClick={()=>setItemDelete(null)}>{itemDelete.blocked?'Close':'Cancel'}</button>{!itemDelete.blocked&&<button type="button" className="danger-btn" onClick={confirmItemDelete}><Trash2 size={16}/> Delete Item</button>}</div>
+      </article></div>,document.body)}
       {itemMenu&&createPortal(<div className="dropdown-menu material-item-action-menu" role="menu" style={{position:'fixed',top:itemMenu.top,left:itemMenu.left,zIndex:18000}} onClick={event=>event.stopPropagation()}>
         <button type="button" role="menuitem" className="dropdown-item" onClick={()=>{const row=itemMenu.row;setEditItem({original:row,code:row[0],name:row[1],subcategory:row[2],unit:row[3]});setEditItemError('');setItemMenu(null)}}><Pencil size={14}/> Edit</button>
         <button type="button" role="menuitem" className="dropdown-item danger" onClick={()=>{const row=itemMenu.row;setItemMenu(null);deleteItem(row)}}><Trash2 size={14}/> Delete</button>

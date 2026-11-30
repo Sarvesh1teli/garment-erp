@@ -43,8 +43,8 @@ export function DesktopGate({ children }: { children: ReactNode }) {
     : null;
   const savedSession = savedSessionStr ? JSON.parse(savedSessionStr) : null;
   const savedTenantId = String(savedSession?.tenantId || '');
-  const hasValidSaasTenant = savedTenantId === '_superadmin' || /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(savedTenantId);
-  const savedSessionValid = Boolean(savedSession?.loggedIn) && (isDesktopRuntime ? Boolean(savedSession?.loggedIn) : hasValidSaasTenant);
+  const hasValidWebTenant = savedTenantId === '_superadmin' || savedTenantId === 'default' || savedTenantId.includes('@') || /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(savedTenantId);
+  const savedSessionValid = Boolean(savedSession?.loggedIn) && (isDesktopRuntime ? Boolean(savedSession?.loggedIn) : hasValidWebTenant);
 
   const [loggedIn, setLoggedIn] = useState<boolean>(savedSessionValid);
   const [isSuperAdmin, setIsSuperAdmin] = useState<boolean>(!isDesktopRuntime && (['superadmin', 'master'].includes(savedSession?.currentUser?.email?.toLowerCase() || '') || savedSession?.currentUser?.role === 'SuperAdmin' || savedSession?.currentUser?.role === 'Master'));

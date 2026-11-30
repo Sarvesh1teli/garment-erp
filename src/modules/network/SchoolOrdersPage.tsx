@@ -3,7 +3,7 @@ import { ConnectionHistory } from '../../shared/ConnectionHistory';
 import type { BulkOrder } from '../../shared/bulkOrders';
 import type { School as LocalSchool } from '../../shared/types';
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ClipboardList, Copy, RefreshCw, School, X } from "lucide-react";
+import { Check, ClipboardList, Copy, KeyRound, RefreshCw, School, X } from "lucide-react";
 import { useStoredState } from "../../shared/utils";
 
 
@@ -44,7 +44,7 @@ export function SchoolOrdersPage({schools,businessName}:{schools:LocalSchool[];b
   const [orders, setOrders] = useState<Order[]>([]);
   const [orderPage,setOrderPage]=useState(1);
   const [orderPageSize,setOrderPageSize]=useState(5);
-  const [tab, setTab] = useState<"orders" | "connections" | "connection-history">("orders");
+  const [tab, setTab] = useState<"orders" | "connections" | "connection-history" | "connection-id">("orders");
   const [status, setStatus] = useState("ALL");
   const [search, setSearch] = useState("");
   const [orderFrom,setOrderFrom] = useState("");
@@ -191,18 +191,6 @@ export function SchoolOrdersPage({schools,businessName}:{schools:LocalSchool[];b
     rejected = orders.filter((order) => order.status === "REJECTED").length;
   return (
     <section className="content garment-school-orders">
-      <div className="school-order-toolbar">
-        <details className="garment-business-manager"><summary>Manage Connection</summary><div className="garment-business-actions"><button className="outline" onClick={async()=>{try{if(await window.threadflow?.exportGarmentBusiness())setNotice('Private business link file saved. Keep it secret; use only on another computer belonging to this business.');}catch(e){setNotice(e instanceof Error?e.message:'Export failed');}}}>Link another computer: Export</button><button className="outline" onClick={async()=>{try{if(await window.threadflow?.importGarmentBusiness()){syncGeneration.current++;syncLock.current=false;setLastSync('');setCode('');setOrders([]);setLinks([]);setSelected(null);setProductionOrder(null);await sync();}}catch(e){setNotice(e instanceof Error?e.message:'Link failed');}}}>Use existing business: Import</button>{window.threadflow?.resetGarmentBusiness&&<button className="outline" disabled={busy} onClick={async()=>{setBusy(true);try{if(await window.threadflow?.resetGarmentBusiness?.(businessName)){syncGeneration.current++;syncLock.current=false;setLastSync('');setCode('');setOrders([]);setLinks([]);setSelected(null);setProductionOrder(null);setNotice('Old identity backed up. Connecting with the new identity. Once the ID appears, use Export to save its private business link.');await sync();}}catch(e){setNotice(e instanceof Error?e.message:'Connection reset failed');}finally{setBusy(false);}}}>Reset Connection</button>}</div></details>
-        <div className="garment-code">
-          <span>GARMENT CONNECTION ID</span>
-          <strong>{code || "Loading..."}</strong>
-          <button className="outline connection-copy" disabled={!code} onClick={async()=>{try{await navigator.clipboard.writeText(code);setNotice("Connection ID copied.");}catch{setNotice("Unable to copy. Select and copy the connection ID.");}}}
-          >
-            <Copy /> Copy
-          </button>
-        </div>
-      </div>
-      <p className="school-sync-status" role="status">{busy?"Refreshing in the background…":lastSync?`Last updated ${new Date(lastSync).toLocaleString("en-IN")}`:"Connecting to your garment business…"}</p>
       {notice && (
         <div className="school-notice closable">
           {notice}
@@ -233,7 +221,33 @@ export function SchoolOrdersPage({schools,businessName}:{schools:LocalSchool[];b
           </span>
         </button>
         <button className={tab==='connection-history'?'active':''} onClick={()=>setTab('connection-history')}><ClipboardList/><span>Connection History</span></button>
+        <button className={tab==='connection-id'?'active':''} onClick={()=>setTab('connection-id')}><KeyRound/><span>Grm-Connection-ID</span></button>
       </div>
+      {tab === "connection-id" && (
+        <article className="card garment-connection-panel">
+          <div className="cardhead">
+            <div>
+              <h2>Garment Connection ID</h2>
+              <p>{busy?"Refreshing in the background…":lastSync?`Last updated ${new Date(lastSync).toLocaleString("en-IN")}`:"Connecting to your garment business…"}</p>
+            </div>
+            <button type="button" className="school-sync-btn" onClick={sync}><RefreshCw size={15}/> {busy ? "Syncing..." : "Sync Now"}</button>
+          </div>
+          <div className="school-order-toolbar">
+            <div className="garment-code">
+              <span>GARMENT CONNECTION ID</span>
+              <strong>{code || "Loading..."}</strong>
+              <button className="outline connection-copy" disabled={!code} onClick={async()=>{try{await navigator.clipboard.writeText(code);setNotice("Connection ID copied.");}catch{setNotice("Unable to copy. Select and copy the connection ID.");}}}>
+                <Copy /> Copy
+              </button>
+            </div>
+            <div className="garment-business-actions">
+              <button className="outline" onClick={async()=>{try{if(await window.threadflow?.exportGarmentBusiness())setNotice('Private business link file saved. Keep it secret; use only on another computer belonging to this business.');}catch(e){setNotice(e instanceof Error?e.message:'Export failed');}}}>Link another computer: Export</button>
+              <button className="outline" onClick={async()=>{try{if(await window.threadflow?.importGarmentBusiness()){syncGeneration.current++;syncLock.current=false;setLastSync('');setCode('');setOrders([]);setLinks([]);setSelected(null);setProductionOrder(null);await sync();}}catch(e){setNotice(e instanceof Error?e.message:'Link failed');}}}>Use existing business: Import</button>
+              {window.threadflow?.resetGarmentBusiness&&<button className="outline" disabled={busy} onClick={async()=>{setBusy(true);try{if(await window.threadflow?.resetGarmentBusiness?.(businessName)){syncGeneration.current++;syncLock.current=false;setLastSync('');setCode('');setOrders([]);setLinks([]);setSelected(null);setProductionOrder(null);setNotice('Old identity backed up. Connecting with the new identity. Once the ID appears, use Export to save its private business link.');await sync();}}catch(e){setNotice(e instanceof Error?e.message:'Connection reset failed');}finally{setBusy(false);}}}>Reset Connection</button>}
+            </div>
+          </div>
+        </article>
+      )}
       {tab === "connection-history" && <><button className="outline" onClick={()=>setTab('connections')}>Back to School Connections</button><ConnectionHistory request={request}/></>}
       {tab === "orders" && (
         <>
@@ -290,8 +304,8 @@ export function SchoolOrdersPage({schools,businessName}:{schools:LocalSchool[];b
             </label>
             <label>From date<input type="date" value={orderFrom} max={orderTo||undefined} onChange={e=>setOrderFrom(e.target.value)}/></label>
             <label>To date<input type="date" value={orderTo} min={orderFrom||undefined} onChange={e=>setOrderTo(e.target.value)}/></label>
-            <button className="outline" onClick={()=>{setOrderFrom("");setOrderTo("");setSearch("");setStatus("ALL");}}>Clear Filters</button>
-            <button className="outline" onClick={sync}>
+            <button className="outline school-clear-btn" onClick={()=>{setOrderFrom("");setOrderTo("");setSearch("");setStatus("ALL");}}>Clear Filters</button>
+            <button className="school-sync-btn" onClick={sync}>
               <RefreshCw /> {busy ? "Syncing..." : "Sync Now"}
             </button>
           </div>

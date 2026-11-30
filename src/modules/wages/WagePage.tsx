@@ -14,7 +14,7 @@ import { GarmentTypesMaster, useGarmentTypes } from '../../shared/GarmentTypes';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { AlertTriangle, BarChart3, Calculator, CheckCircle2, ClipboardList, Eye, IndianRupee, Pencil, Plus, Printer, ReceiptText, RotateCcw, Save, Search, Settings, Tag, Trash2, WalletCards } from 'lucide-react';
+import { AlertTriangle, BarChart3, Calculator, CheckCircle2, ClipboardList, Eye, Pencil, Plus, Printer, ReceiptText, RotateCcw, Save, Search, Settings, Tag, Trash2, WalletCards, X } from 'lucide-react';
 
 import type React from 'react';
 
@@ -80,6 +80,8 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   const [workTypePage,setWorkTypePage]=useState(1);
 
+  const [workTypeSearch,setWorkTypeSearch]=useState('');
+  const [workTypeStatus,setWorkTypeStatus]=useState('');
   const [workTypePageSize,setWorkTypePageSize]=useState(10);
 
   const [workReportPage,setWorkReportPage]=useState(1);
@@ -124,7 +126,12 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   const [deleteEntry,setDeleteEntry]=useState<(WorkEntry&{workType:WorkType;amount:number})|null>(null);
 
-  const [newWorkType,setNewWorkType]=useState({code:'',name:'',rate:0,unit:'piece',status:'Active' as 'Active'|'Inactive'});
+  const [showAddWorkType,setShowAddWorkType]=useState(false);
+  useEffect(()=>{if(!showAddWorkType)return;const close=(event:KeyboardEvent)=>{if(event.key==='Escape')setShowAddWorkType(false)};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close)},[showAddWorkType]);
+  const emptyWorkType=()=>({key:crypto.randomUUID(),code:'',name:'',rate:0,unit:'piece',status:'Active' as 'Active'|'Inactive'});
+  const [newWorkTypes,setNewWorkTypes]=useState(()=>[emptyWorkType()]);
+  const [workTypeAddError,setWorkTypeAddError]=useState('');
+  const updateNewWorkType=(key:string,patch:Partial<ReturnType<typeof emptyWorkType>>)=>{setNewWorkTypes(rows=>rows.map(row=>row.key===key?{...row,...patch}:row));setWorkTypeAddError('')};
 
   const [confirmAdvanceDelete,setConfirmAdvanceDelete]=useState<AdvanceEntry|null>(null);
 
@@ -317,7 +324,14 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   };
 
-  const addWorkType=()=>{if(!newWorkType.name.trim())return;const created={id:nextEntryId(workTypes,'WT'),code:newWorkType.code.trim()||String(workTypes.length+1),name:newWorkType.name.trim(),rate:Number(newWorkType.rate)||0,unit:newWorkType.unit||'piece',status:newWorkType.status};setWorkTypes(current=>[...current,created]);setWorkTypeHistory(history=>[[new Date().toLocaleString(),`${workTypeCode(created)} - ${created.name}`,'Created','-',money(created.rate),created.status],...history]);setNewWorkType({code:'',name:'',rate:0,unit:'piece',status:'Active'})};
+  const addWorkType=()=>{
+    if(newWorkTypes.some(row=>!row.name.trim()||!row.unit.trim()||!Number.isFinite(row.rate)||row.rate<0)){setWorkTypeAddError('Enter a work type name, unit and valid rate for every row.');return;}
+    const created:WorkType[]=[];
+    for(const row of newWorkTypes){created.push({id:nextEntryId([...workTypes,...created],'WT'),code:row.code.trim()||String(workTypes.length+created.length+1),name:row.name.trim(),rate:row.rate,unit:row.unit.trim(),status:row.status})}
+    setWorkTypes(current=>[...current,...created]);
+    setWorkTypeHistory(history=>[...created.map(row=>[new Date().toLocaleString(),`${workTypeCode(row)} - ${row.name}`,'Created','-',money(row.rate),row.status]),...history]);
+    setNewWorkTypes([emptyWorkType()]);setWorkTypeAddError('');setShowAddWorkType(false);
+  };
 
   const nextEntryId=(entries:ReadonlyArray<{id?:string}>,prefix:string)=>`${prefix}-${String(entries.reduce((max,entry)=>{const n=Number(String(entry.id||'').replace(/\D/g,''));return Number.isFinite(n)&&n>max?n:max},0)+1).padStart(3,'0')}`;
 
@@ -455,7 +469,8 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   const pagedBreakdownRows=workRows.slice((safeBreakdownPage-1)*breakdownPageSize,safeBreakdownPage*breakdownPageSize);
 
-  const workTypePageCount=Math.max(1,Math.ceil(workTypes.length/workTypePageSize));
+  const filteredWorkTypes=useMemo(()=>workTypes.filter(row=>(!workTypeStatus||row.status===workTypeStatus)&&(!workTypeSearch.trim()||`${row.name} ${workTypeCode(row)} ${row.unit}`.toLowerCase().includes(workTypeSearch.trim().toLowerCase()))),[workTypes,workTypeStatus,workTypeSearch]);
+  const workTypePageCount=Math.max(1,Math.ceil(filteredWorkTypes.length/workTypePageSize));
 
   const safeWorkTypePage=Math.min(Math.max(1,workTypePage),workTypePageCount);
 
@@ -463,9 +478,9 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
     const start=(safeWorkTypePage-1)*workTypePageSize;
 
-    return workTypes.slice(start,start+workTypePageSize);
+    return filteredWorkTypes.slice(start,start+workTypePageSize);
 
-  },[workTypes,safeWorkTypePage,workTypePageSize]);
+  },[filteredWorkTypes,safeWorkTypePage,workTypePageSize]);
 
   useEffect(()=>{setWorkReportPage(1);setSummaryPage(1);setBreakdownPage(1)},[employeeId,from,to]);
 
@@ -1279,7 +1294,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
       <div className="segmented-pill-tabs wage-master-subtabs">
 
-        <button type="button" className={masterSubTab==='garment-types'?'active':''} onClick={()=>setMasterSubTab('garment-types')}><Tag size={16}/><span>Garment Types</span><span className="subtab-count">({catalog.records.length})</span></button>
+        <button type="button" className={masterSubTab==='garment-types'?'active':''} onClick={()=>setMasterSubTab('garment-types')}><Tag size={16}/><span>Garment Types</span></button>
 
         <button
 
@@ -1295,7 +1310,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
           <span>Work Types</span>
 
-          <span className="subtab-count">({workTypes.length})</span>
+          
 
         </button>
 
@@ -1313,7 +1328,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
           <span>Rate History</span>
 
-          <span className="subtab-count">({workTypeHistory.length})</span>
+          
 
         </button>
 
@@ -1331,7 +1346,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
           <span>Garment Prices</span>
 
-          <span className="subtab-count">({garmentPrices.length})</span>
+          
 
         </button>
 
@@ -1341,27 +1356,21 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
 
 
+      <div className="wage-masters-body">
       {masterSubTab==='bom'&&<BomMaster/>}
       {masterSubTab==='fabric-consumption'&&<FabricConsumptionMaster/>}
 
       {masterSubTab==='garment-types'&&<GarmentTypesMaster/>}
 
-      {masterSubTab==='work-type'&&(
+      {masterSubTab==='work-type'&&(<>
 
         <article className="card salary-panel module-table work-type-master-panel">
 
-          <div className="cardhead">
-
-            <div>
-
-              <h2>Work type master</h2>
-
-              <p>Edit a row, then click Save. Rates remain until changed again.</p>
-
-            </div>
-
-            <Settings size={18}/>
-
+          <div className="filterbar work-type-list-filter">
+            <label>Search work type<input list="work-type-search-options" placeholder="Type or select work type" autoComplete="off" value={workTypeSearch} onChange={event=>{setWorkTypeSearch(event.target.value);setWorkTypePage(1)}}/><datalist id="work-type-search-options">{workTypes.filter(row=>!workTypeStatus||row.status===workTypeStatus).map(row=><option key={row.id} value={row.name}>{workTypeCode(row)} · {row.unit}</option>)}</datalist></label>
+            <label>Status<select value={workTypeStatus} onChange={event=>{setWorkTypeStatus(event.target.value);setWorkTypePage(1)}}><option value="">All statuses</option><option>Active</option><option>Inactive</option></select></label>
+            <button type="button" className="outline" onClick={()=>{setWorkTypeSearch('');setWorkTypeStatus('');setWorkTypePage(1)}}>Clear Filters</button>
+            <button type="button" className="primary work-type-add-shortcut" onClick={()=>{setNewWorkTypes([emptyWorkType()]);setWorkTypeAddError('');setShowAddWorkType(true)}}><Plus size={18}/> Add Work Type</button>
           </div>
 
           <div className="master-editor">
@@ -1383,70 +1392,8 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
             </div>
 
             {pagedWorkTypes.map(renderWorkTypeRow)}
+            {!pagedWorkTypes.length&&<p className="work-type-empty">No work types match your filters.</p>}
 
-            <div className="master-row add-row">
-
-              <input
-
-                placeholder="New work type"
-
-                value={newWorkType.name}
-
-                onChange={e=>setNewWorkType({...newWorkType,name:e.target.value})}
-
-              />
-
-              <input
-
-                placeholder="Code"
-
-                value={newWorkType.code}
-
-                onChange={e=>setNewWorkType({...newWorkType,code:e.target.value})}
-
-              />
-
-              <input
-
-                type="number"
-
-                min="0"
-
-                value={newWorkType.rate}
-
-                onChange={e=>setNewWorkType({...newWorkType,rate:Number(e.target.value)})}
-
-              />
-
-              <input
-
-                value={newWorkType.unit}
-
-                onChange={e=>setNewWorkType({...newWorkType,unit:e.target.value})}
-
-              />
-
-              <select
-
-                value={newWorkType.status}
-
-                onChange={e=>setNewWorkType({...newWorkType,status:e.target.value as 'Active'|'Inactive'})}
-
-              >
-
-                <option>Active</option>
-
-                <option>Inactive</option>
-
-              </select>
-
-              <button className="mini-add" onClick={addWorkType} title="Add new work type">
-
-                <Plus size={15}/>
-
-              </button>
-
-            </div>
 
           </div>
 
@@ -1484,7 +1431,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
               <span>
 
-                Showing {workTypes.length===0?0:(safeWorkTypePage-1)*workTypePageSize+1} - {Math.min(safeWorkTypePage*workTypePageSize,workTypes.length)} of {workTypes.length} work types
+                Showing {filteredWorkTypes.length===0?0:(safeWorkTypePage-1)*workTypePageSize+1} - {Math.min(safeWorkTypePage*workTypePageSize,filteredWorkTypes.length)} of {filteredWorkTypes.length} work types
 
               </span>
 
@@ -1531,6 +1478,21 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
           </div>
 
         </article>
+        {showAddWorkType&&createPortal(<div className="stock-modal-overlay bom-modal-overlay" onClick={()=>setShowAddWorkType(false)}><section className="card measurement-form bom-template-modal work-type-batch-modal" role="dialog" aria-modal="true" aria-labelledby="add-work-type-title" onClick={event=>event.stopPropagation()}><div className="form-title"><h3 id="add-work-type-title">Add Work Type</h3><button type="button" className="bom-modal-close" aria-label="Close work type form" onClick={()=>setShowAddWorkType(false)}><X size={20}/></button></div>
+          <form className="garment-type-popup-form" onSubmit={event=>{event.preventDefault();addWorkType()}}><div className="work-type-batch-body">
+          {newWorkTypes.map((row,index)=><div className="work-type-batch-row" key={row.key}>
+            <label>Work type<input autoFocus={index===0} required maxLength={100} placeholder="Collar stitching" value={row.name} onChange={event=>updateNewWorkType(row.key,{name:event.target.value})}/></label>
+            <label>Code<input placeholder="Auto" value={row.code} onChange={event=>updateNewWorkType(row.key,{code:event.target.value})}/></label>
+            <label>Rate<input type="number" required min="0" step="any" value={row.rate} onChange={event=>updateNewWorkType(row.key,{rate:Number(event.target.value)})}/></label>
+            <label>Unit<input required placeholder="piece" value={row.unit} onChange={event=>updateNewWorkType(row.key,{unit:event.target.value})}/></label>
+            <label>Status<select value={row.status} onChange={event=>updateNewWorkType(row.key,{status:event.target.value as 'Active'|'Inactive'})}><option>Active</option><option>Inactive</option></select></label>
+            <button type="button" className="work-type-remove-row" aria-label={`Remove row ${index+1}`} disabled={newWorkTypes.length===1} onClick={()=>setNewWorkTypes(rows=>rows.filter(item=>item.key!==row.key))}><Trash2 size={16}/></button>
+          </div>)}
+          <button type="button" className="outline work-type-add-row" onClick={()=>setNewWorkTypes(rows=>[...rows,emptyWorkType()])}><Plus size={16}/> Add Row</button>
+          {workTypeAddError&&<p role="alert" className="stock-form-error">{workTypeAddError}</p>}
+          </div><div className="form-actions"><button type="button" className="outline" onClick={()=>setShowAddWorkType(false)}>Cancel</button><button type="submit" className="primary"><Save size={16}/> {newWorkTypes.length===1?'Save Work Type':`Save ${newWorkTypes.length} Work Types`}</button></div></form>
+        </section></div>,document.body)}
+        </>
 
       )}
 
@@ -1557,227 +1519,110 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
 
       {masterSubTab==='garment-price'&&(
-
-        <article className="card salary-panel module-table">
-
-          <div className="cardhead" style={{flexWrap:'wrap',gap:10}}>
-
-            <div>
-
-              <h2><IndianRupee size={18} style={{verticalAlign:'middle',marginRight:6,color:'#0284c7'}}/> Price for Garment Master</h2>
-
-              <p>Define selling / delivery rate per garment by Quality, Garment Type, and Size. Automatically picked during stock delivery & billing.</p>
-
-            </div>
-
-            <div style={{display:'flex',gap:8,alignItems:'center'}}>
-
-              <button
-
-                type="button"
-
-                className="outline mini-action"
-
-                style={{fontSize:12,padding:'6px 12px'}}
-
-                onClick={()=>{
-
-                  if(window.confirm('Reset/Load standard default garment prices? This will merge standard rates for Shirts, Pants, Skirts, etc.')){
-
-                    const existingMap = new Map(garmentPrices.map(p => [`${p.garmentType.toLowerCase()}__${p.size.toLowerCase()}__${p.quality.toLowerCase()}`, p]));
-
-                    const merged = [...garmentPrices];
-
-                    defaultGarmentPrices.forEach(def => {
-
-                      const key = `${def.garmentType.toLowerCase()}__${def.size.toLowerCase()}__${def.quality.toLowerCase()}`;
-
-                      if(!existingMap.has(key)){
-
-                        merged.push(def);
-
-                      }
-
-                    });
-
-                    setGarmentPrices(merged);
-
-                    setGarmentPriceSuccess('Loaded standard garment price presets.');
-
-                    setTimeout(()=>setGarmentPriceSuccess(''),3500);
-
-                  }
-
-                }}
-
-              >
-
-                <RotateCcw size={13}/> Load Presets
-
-              </button>
-
-            </div>
-
-          </div>
-
-
-
+        <article className="card salary-panel module-table garment-price-panel">
           {garmentPriceSuccess && (
-
-            <div className="salary-success" style={{margin:'8px 0 12px 0'}}>
-
+            <div className="salary-success" style={{margin:'0 0 12px 0'}}>
               <CheckCircle2 size={16}/> {garmentPriceSuccess}
-
             </div>
-
           )}
 
-
-
-          {/* Quick Metrics */}
-
-          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(140px, 1fr))',gap:10,marginBottom:16}}>
-
-            <div style={{background:'#f8fafc',padding:'10px 14px',borderRadius:8,border:'1px solid #e2e8f0'}}>
-
-              <span style={{fontSize:11,color:'#64748b',fontWeight:600}}>TOTAL RATES</span>
-
-              <strong style={{display:'block',fontSize:18,color:'#0f172a',marginTop:2}}>{garmentPrices.length}</strong>
-
+          {/* First Row: Filters */}
+          <div className="garment-price-filter-bar">
+            <div className="garment-price-search">
+              <Search size={14} color="#28578e"/>
+              <input
+                type="text"
+                placeholder="Search garment, size, quality..."
+                value={garmentPriceSearch}
+                onChange={e=>{setGarmentPriceSearch(e.target.value);setGarmentPricePage(1);}}
+              />
             </div>
-
-            <div style={{background:'#f0fdf4',padding:'10px 14px',borderRadius:8,border:'1px solid #bbf7d0'}}>
-
-              <span style={{fontSize:11,color:'#166534',fontWeight:600}}>GARMENT TYPES</span>
-
-              <strong style={{display:'block',fontSize:18,color:'#15803d',marginTop:2}}>
-
-                {new Set(garmentPrices.map(p => p.garmentType)).size}
-
-              </strong>
-
-            </div>
-
-            <div style={{background:'#eff6ff',padding:'10px 14px',borderRadius:8,border:'1px solid #bfdbfe'}}>
-
-              <span style={{fontSize:11,color:'#1e40af',fontWeight:600}}>SIZES</span>
-
-              <strong style={{display:'block',fontSize:18,color:'#1d4ed8',marginTop:2}}>
-
-                {new Set(garmentPrices.map(p => p.size)).size}
-
-              </strong>
-
-            </div>
-
-            <div style={{background:'#fdf4ff',padding:'10px 14px',borderRadius:8,border:'1px solid #f5d0fe'}}>
-
-              <span style={{fontSize:11,color:'#86198f',fontWeight:600}}>QUALITIES</span>
-
-              <strong style={{display:'block',fontSize:18,color:'#a21caf',marginTop:2}}>
-
-                {new Set(garmentPrices.map(p => p.quality)).size}
-
-              </strong>
-
-            </div>
-
+            <label className="price-filter">
+              Garment
+              <select
+                value={garmentPriceFilterGarment}
+                onChange={e=>{setGarmentPriceFilterGarment(e.target.value);setGarmentPricePage(1);}}
+              >
+                <option value="All">All Garments</option>
+                {Array.from(new Set(garmentPrices.map(p=>p.garmentType))).sort().map(g=><option key={g} value={g}>{g}</option>)}
+              </select>
+            </label>
+            <label className="price-filter">
+              Quality
+              <select
+                value={garmentPriceFilterQuality}
+                onChange={e=>{setGarmentPriceFilterQuality(e.target.value);setGarmentPricePage(1);}}
+              >
+                <option value="All">All Qualities</option>
+                {Array.from(new Set(garmentPrices.map(p=>p.quality))).sort().map(q=><option key={q} value={q}>{q}</option>)}
+              </select>
+            </label>
+            <label className="price-filter">
+              Gender
+              <select value={priceGender} onChange={e=>{setPriceGender(e.target.value);setGarmentPricePage(1);}}>
+                <option value="All">All Genders</option>
+                <option>Boys</option>
+                <option>Girls</option>
+                <option>Common</option>
+              </select>
+            </label>
+            <label className="price-filter">
+              Size
+              <select value={priceSize} onChange={e=>{setPriceSize(e.target.value);setGarmentPricePage(1);}}>
+                <option value="All">All Sizes</option>
+                {Array.from(new Set(garmentPrices.filter(p=>garmentPriceFilterGarment==='All'||p.garmentType===garmentPriceFilterGarment).map(p=>p.size))).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(size=><option key={size}>{size}</option>)}
+              </select>
+            </label>
+            {(garmentPriceSearch || garmentPriceFilterGarment!=='All' || garmentPriceFilterQuality!=='All'||priceGender!=='All'||priceSize!=='All') && (
+              <button
+                type="button"
+                className="outline mini-action"
+                onClick={()=>{setPriceGender('All');setPriceSize('All');setGarmentPriceSearch('');setGarmentPriceFilterGarment('All');setGarmentPriceFilterQuality('All');setGarmentPricePage(1);}}
+              >
+                Reset
+              </button>
+            )}
+            <button
+              type="button"
+              className="outline mini-action garment-price-presets-btn"
+              onClick={()=>{
+                if(window.confirm('Reset/Load standard default garment prices? This will merge standard rates for Shirts, Pants, Skirts, etc.')){
+                  const existingMap = new Map(garmentPrices.map(p => [`${p.garmentType.toLowerCase()}__${p.size.toLowerCase()}__${p.quality.toLowerCase()}`, p]));
+                  const merged = [...garmentPrices];
+                  defaultGarmentPrices.forEach(def => {
+                    const key = `${def.garmentType.toLowerCase()}__${def.size.toLowerCase()}__${def.quality.toLowerCase()}`;
+                    if(!existingMap.has(key)){
+                      merged.push(def);
+                    }
+                  });
+                  setGarmentPrices(merged);
+                  setGarmentPriceSuccess('Loaded standard garment price presets.');
+                  setTimeout(()=>setGarmentPriceSuccess(''),3500);
+                }
+              }}
+            >
+              <RotateCcw size={13}/> Load Presets
+            </button>
           </div>
 
-
-
-          {/* Filters */}
-
-          <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',marginBottom:14,background:'#f8fafc',padding:'10px 12px',borderRadius:8,border:'1px solid #e2e8f0'}}>
-
-            <div style={{display:'flex',alignItems:'center',gap:6,flex:'0 1 240px',minWidth:170}}>
-
-              <Search size={14} color="#64748b"/>
-
-              <input
-
-                type="text"
-
-                placeholder="Search garment, size, quality..."
-
-                value={garmentPriceSearch}
-
-                onChange={e=>{setGarmentPriceSearch(e.target.value);setGarmentPricePage(1);}}
-
-                style={{width:'100%',padding:'6px 10px',fontSize:12,border:'1px solid #cbd5e1',borderRadius:6}}
-
-              />
-
+          {/* Summary Boxes */}
+          <div className="garment-price-summary-grid">
+            <div className="garment-price-stat is-total">
+              <span>TOTAL RATES</span>
+              <strong>{garmentPrices.length}</strong>
             </div>
-
-            <label style={{fontSize:12,display:'flex',alignItems:'center',gap:6}}>
-
-              <span style={{fontWeight:600,color:'#475569'}}>Garment:</span>
-
-              <select
-
-                value={garmentPriceFilterGarment}
-
-                onChange={e=>{setGarmentPriceFilterGarment(e.target.value);setGarmentPricePage(1);}}
-
-                style={{padding:'5px 10px',fontSize:12,border:'1px solid #cbd5e1',borderRadius:6}}
-
-              >
-
-                <option value="All">All Garments</option>
-
-                {Array.from(new Set(garmentPrices.map(p=>p.garmentType))).sort().map(g=><option key={g} value={g}>{g}</option>)}
-
-              </select>
-
-            </label>
-
-            <label style={{fontSize:12,display:'flex',alignItems:'center',gap:6}}>
-
-              <span style={{fontWeight:600,color:'#475569'}}>Quality:</span>
-
-              <select
-
-                value={garmentPriceFilterQuality}
-
-                onChange={e=>{setGarmentPriceFilterQuality(e.target.value);setGarmentPricePage(1);}}
-
-                style={{padding:'5px 10px',fontSize:12,border:'1px solid #cbd5e1',borderRadius:6}}
-
-              >
-
-                <option value="All">All Qualities</option>
-
-                {Array.from(new Set(garmentPrices.map(p=>p.quality))).sort().map(q=><option key={q} value={q}>{q}</option>)}
-
-              </select>
-
-            </label>
-
-            <label className="price-filter">Gender<select value={priceGender} onChange={e=>{setPriceGender(e.target.value);setGarmentPricePage(1);}}><option value="All">All Genders</option><option>Boys</option><option>Girls</option><option>Common</option></select></label>
-
-            <label className="price-filter">Size<select value={priceSize} onChange={e=>{setPriceSize(e.target.value);setGarmentPricePage(1);}}><option value="All">All Sizes</option>{Array.from(new Set(garmentPrices.filter(p=>garmentPriceFilterGarment==='All'||p.garmentType===garmentPriceFilterGarment).map(p=>p.size))).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(size=><option key={size}>{size}</option>)}</select></label>
-
-            {(garmentPriceSearch || garmentPriceFilterGarment!=='All' || garmentPriceFilterQuality!=='All'||priceGender!=='All'||priceSize!=='All') && (
-
-              <button
-
-                type="button"
-
-                className="outline mini-action"
-
-                style={{fontSize:11,padding:'4px 8px'}}
-
-                onClick={()=>{setPriceGender('All');setPriceSize('All');setGarmentPriceSearch('');setGarmentPriceFilterGarment('All');setGarmentPriceFilterQuality('All');setGarmentPricePage(1);}}
-
-              >
-
-                Reset
-
-              </button>
-
-            )}
-
+            <div className="garment-price-stat is-types">
+              <span>GARMENT TYPES</span>
+              <strong>{new Set(garmentPrices.map(p => p.garmentType)).size}</strong>
+            </div>
+            <div className="garment-price-stat is-sizes">
+              <span>SIZES</span>
+              <strong>{new Set(garmentPrices.map(p => p.size)).size}</strong>
+            </div>
+            <div className="garment-price-stat is-qualities">
+              <span>QUALITIES</span>
+              <strong>{new Set(garmentPrices.map(p => p.quality)).size}</strong>
+            </div>
           </div>
 
 
@@ -1792,7 +1637,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
             </strong>
 
-            <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(130px, 1fr))',gap:10,alignItems:'end'}}><label style={{fontSize:11,fontWeight:700,color:'#166534'}}>Gender<select value={newGarmentPrice.gender||'Common'} onChange={e=>setNewGarmentPrice({...newGarmentPrice,gender:e.target.value})}><option>Boys</option><option>Girls</option><option>Common</option></select></label>
+            <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(130px, 1fr))',gap:10,alignItems:'end'}}><label style={{fontSize:11,fontWeight:700,color:'#166534'}}>Gender:<select value={newGarmentPrice.gender||'Common'} onChange={e=>setNewGarmentPrice({...newGarmentPrice,gender:e.target.value})} style={{display:'block',width:'100%',marginTop:4,padding:'6px 8px',border:'1px solid #86efac',borderRadius:6,fontSize:12,background:'#fff'}}><option>Boys</option><option>Girls</option><option>Common</option></select></label>
 
               <label style={{fontSize:11,fontWeight:700,color:'#166534'}}>
 
@@ -2361,6 +2206,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
         </article>
 
       )}
+      </div>
 
     </>}
 

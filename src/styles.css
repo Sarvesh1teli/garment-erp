@@ -2026,3 +2026,402 @@ body{font-size:15px;background:#eef5f2;font-family:'DM Sans',system-ui,-apple-sy
 @media(max-width:650px){.job-guidance-row{grid-template-columns:1fr;gap:10px}.job-guidance-action{justify-content:flex-start}.job-guidance-summary strong{font-size:16px}}
 
 .production-order-table{min-width:0;max-width:100%}.production-order-table .module-table{min-width:0;overflow:hidden}.production-order-table table{width:100%;min-width:1050px}.production-order-table th:last-child,.production-order-table td:last-child{position:sticky;right:0;z-index:2;background:#fff;min-width:190px;box-shadow:-5px 0 8px -7px #456078}.production-order-table th:last-child{background:#e2e8f0;z-index:3}.production-order-table th:nth-child(-n+3),.production-order-table td:nth-child(-n+3){white-space:nowrap}.production-order-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:nowrap}.production-order-actions>button{white-space:nowrap;padding:7px 10px;font-size:11px}.production-order-more{font-size:20px!important;line-height:1;min-width:32px}.production-menu-backdrop{position:fixed;inset:0;z-index:16000;background:transparent}.production-order-menu{display:block;max-height:calc(100dvh - 16px);overflow:auto}@media(max-width:900px){.production-order-table th:nth-child(3),.production-order-table td:nth-child(3){display:none}.production-order-table table{min-width:950px}}
+
+/* Compact customer identity header. */
+.customer-overview>.customer-overview-heading{padding:12px 16px;gap:12px;border-left:4px solid #f59e0b;background:linear-gradient(100deg,#f2f7ff,#fff 65%)}
+.customer-overview-heading .customer-heading-details{min-width:0}
+.customer-overview-heading h2{margin:0;font-size:19px;line-height:1.3;color:#173859;overflow-wrap:anywhere}
+.customer-overview-heading p{margin:3px 0 0;font-size:12px;line-height:1.4;color:#607586}
+.customer-overview-heading>button{flex-shrink:0;padding:8px 12px;font-size:12px}
+@media(max-width:700px){.customer-overview>.customer-overview-heading{flex-direction:row;align-items:center;flex-wrap:wrap}}
+
+.dashboard-title-badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.dashboard-title-badges>span{display:flex;align-items:center;gap:5px;background:#eaf0f8;color:#425a75;border-radius:20px;padding:5px 9px;font-size:11px}
+.dashboard-amount-controls{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:0 0 10px;font-size:11px;color:#64748b}.dashboard-amount-controls button{display:flex;align-items:center;gap:6px;padding:6px 10px;font-size:11px}
+.dashboard-overview-cards{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin:0 0 16px}.dashboard-overview-card{display:flex;align-items:flex-start;gap:8px;min-width:0;text-align:left;background:linear-gradient(145deg,#fff,var(--card-tint));border:1px solid #dbe5ee;border-top:3px solid var(--card-colour);border-radius:12px;padding:14px 10px;box-shadow:0 3px 12px #162d4408;transition:transform .15s,box-shadow .15s;color:#18314e}.dashboard-overview-card:hover{transform:translateY(-2px);box-shadow:0 6px 16px #162d4412}.overview-card-icon{display:flex;padding:7px;border-radius:9px;background:var(--card-tint);color:var(--card-colour)}.overview-card-copy{display:flex;flex-direction:column;gap:5px;min-width:0}.overview-card-copy>span{font-size:11px;font-weight:600}.overview-card-copy>strong{font-size:21px;line-height:1.2;overflow-wrap:anywhere}.overview-card-copy>small{font-size:9px;color:#64748b;line-height:1.4}.tone-blue{--card-colour:#2563eb;--card-tint:#edf4ff}.tone-orange{--card-colour:#d97706;--card-tint:#fff7e7}.tone-green{--card-colour:#059669;--card-tint:#ebfaf3}.tone-purple{--card-colour:#7c3aed;--card-tint:#f4efff}.tone-teal{--card-colour:#0d9488;--card-tint:#eafaf8}.tone-red{--card-colour:#e0445d;--card-tint:#fff0f3}
+@media(max-width:1100px){.dashboard-overview-cards{display:flex;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:8px}.dashboard-overview-card{flex:0 0 170px;scroll-snap-align:start}}@media(prefers-reduced-motion:reduce){.dashboard-overview-card{transition:none}}
+
+/* Material item deletion confirmation */
+.material-delete-overlay{background:#10233799}
+.material-delete-overlay>.material-delete-dialog{position:relative;width:min(420px,100%);padding:28px;border:1px solid #e2e8f0;border-radius:18px;box-shadow:0 24px 80px #0f172a40}
+.material-delete-close{position:absolute;right:14px;top:14px;display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:8px;background:#f1f5f9;color:#64748b;cursor:pointer}
+.material-delete-close:hover{background:#e2e8f0;color:#0f172a}
+.material-delete-icon{display:grid;place-items:center;width:56px;height:56px;border-radius:16px;background:#fff1f0;color:#dc2626;margin-bottom:18px}
+.material-delete-dialog h3{margin:0 0 9px;font-size:21px;color:#152b42}
+.material-delete-dialog>p{margin:0;color:#64748b;font-size:13px;line-height:1.65}
+.material-delete-details{display:grid;gap:5px;margin:20px 0;padding:14px 16px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;overflow-wrap:anywhere}
+.material-delete-details>span{font-size:10px;font-weight:700;letter-spacing:.5px;color:#64748b}
+.material-delete-details>strong{font-size:15px;color:#19364c}
+.material-delete-details>small{font-size:12px;color:#64748b}
+.material-delete-dialog .form-actions{display:flex;justify-content:flex-end;gap:10px;margin:0;padding-top:18px;border-top:1px solid #edf1f5}
+.material-delete-dialog .form-actions button{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-width:104px;min-height:42px;border-radius:9px;font-size:13px}
+.material-delete-dialog .danger-btn{background:#dc2626;border-color:#dc2626;color:#fff}
+.material-delete-dialog .danger-btn:hover{background:#b91c1c;border-color:#b91c1c}
+.material-delete-dialog button:focus-visible{outline:3px solid #93c5fd;outline-offset:3px}
+
+/* Work operation master */
+.work-type-master-panel .cardhead{align-items:center;gap:18px;padding-bottom:20px}
+.work-type-master-panel .cardhead h2{font-size:21px;color:#173b65}
+.work-type-master-panel .cardhead p{margin-top:6px;color:#64748b;font-size:12px}
+.work-type-master-panel .work-type-add-shortcut{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:10px 18px;border-radius:9px;white-space:nowrap}
+.work-type-master-panel .master-editor{max-width:none;gap:8px}
+.work-type-master-panel .master-row{grid-template-columns:minmax(190px,2fr) minmax(64px,.55fr) minmax(80px,.65fr) minmax(85px,.7fr) minmax(100px,.8fr) minmax(185px,1.3fr);min-width:850px;gap:10px;padding:10px 12px;background:#fff;border-color:#e2e8f0;border-radius:9px}
+.work-type-master-panel .master-head{background:#225da5;border-color:#225da5;color:white;padding:12px;font-size:11px;letter-spacing:.3px}
+.work-type-master-panel .master-row:not(.master-head):not(.add-row):hover{background:#f8fbff;border-color:#bed2eb}
+.work-type-master-panel .master-row input,.work-type-master-panel .master-row select{height:36px;font-size:12px;border-color:#cbd5e1;border-radius:7px}
+.work-type-master-panel .row-actions{gap:8px}
+.work-type-master-panel .row-actions button{height:35px;padding:7px 12px;font-size:12px}
+.work-type-master-panel .work-type-add-heading{display:flex;align-items:center;gap:10px;margin-top:16px;padding:12px 2px;color:#225da5}
+.work-type-add-heading strong,.work-type-add-heading small{display:block}.work-type-add-heading strong{font-size:13px}.work-type-add-heading small{margin-top:4px;font-size:11px;color:#64748b}
+.work-type-master-panel .add-row{background:#eff6ff;border:1px dashed #93b9e6}
+.work-type-master-panel .work-type-create{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:8px 12px;border-radius:7px;font-size:12px;white-space:nowrap}
+.work-type-master-panel .work-type-create svg{color:inherit}.work-type-create:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:700px){.work-type-master-panel .cardhead{flex-wrap:wrap}.work-type-master-panel .work-type-add-shortcut{margin-left:auto}.work-type-master-panel .cardhead h2{font-size:18px}}
+
+/* Material template dialog aligned with the stock entry form. */
+.bom-modal-overlay{background:#17233370}
+.bom-template-modal{width:min(660px,100%);padding:0;border:0;border-radius:14px;box-shadow:0 22px 70px #0f172a40;overflow:hidden;display:flex;flex-direction:column}
+.bom-template-modal>.form-title{margin:0;padding:17px 20px;background:#edf3ff;border-bottom:1px solid #dce8fc;display:flex;align-items:center;justify-content:space-between;flex-shrink:0}
+.bom-template-modal>.form-title h3{margin:0;font-size:15px;font-weight:600;color:#225da5}
+.bom-modal-close{display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:#7b8798;cursor:pointer}.bom-modal-close:hover{background:#dce8fc;color:#225da5}
+.bom-template-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:17px 14px;margin:0;padding:20px}
+.bom-template-fields label,.bom-material-row label{font-size:12px;color:#345b91;gap:7px}
+.bom-required{color:#ef4444;font-weight:500}
+.bom-template-fields input,.bom-template-fields select,.bom-material-row input,.bom-material-row select{height:36px;border:1px solid #d6d9df;border-radius:10px;padding:7px 11px;background:#fff;color:#334155;outline:none}
+.bom-template-fields input:focus,.bom-template-fields select:focus,.bom-material-row input:focus,.bom-material-row select:focus{border-color:#818cf8;box-shadow:0 0 0 3px #6366f115}
+.bom-template-fields input::placeholder{color:#a1a7b0}
+.bom-template-modal .bom-material-row{margin:0 20px 12px;padding:13px;background:#f8faff;border:1px solid #e4eaf3;border-radius:10px;flex-shrink:0}
+.bom-template-modal .bom-add-material{display:inline-flex;align-items:center;gap:7px;align-self:flex-start;margin:0 20px 20px;border:1px solid #c7d2fe;background:#f2f4ff;color:#4f46e5;border-radius:9px;padding:9px 13px;font-size:12px}
+.bom-template-modal>.stock-form-error{margin:0 20px 16px}
+.bom-template-modal>.form-actions{margin:0;padding:13px 20px;border-top:1px solid #e5e7eb;display:flex;justify-content:flex-end;gap:8px;background:white;flex-shrink:0}
+.bom-template-modal>.form-actions button{min-height:36px;border-radius:9px;padding:8px 16px;font-size:12px}
+.bom-template-modal>.form-actions .primary{background:#5145e7;border-color:#5145e7;color:white}.bom-template-modal>.form-actions .primary:hover{background:#4338ca}
+.bom-template-modal{overflow-y:auto}
+@media(max-width:420px){.bom-template-fields{padding:16px;gap:14px 10px}.bom-template-modal .bom-material-row{margin-left:16px;margin-right:16px;grid-template-columns:minmax(0,1fr) 90px}}
+
+/* Garment catalog filter and entry dialog */
+.garment-types-master .garment-type-list-filter{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-top:0}
+.garment-type-list-filter>label{flex:1;min-width:150px}
+.garment-types-master .garment-type-add-button{display:inline-flex;align-items:center;justify-content:center;gap:7px;margin-left:auto;min-height:40px;padding:10px 17px;white-space:nowrap;border-radius:8px}
+.garment-types-master .connection-history-table thead th{background:#225da5;color:white;border-color:#225da5;padding:13px 12px}
+.garment-type-popup-form{margin:0}.garment-type-popup-form .bom-template-fields>label:last-child{grid-column:1/-1}
+.garment-type-popup-form>.form-actions{display:flex;justify-content:flex-end;gap:8px;margin:0;padding:13px 20px;border-top:1px solid #e5e7eb}
+.garment-type-popup-form>.form-actions button{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:8px 16px;border-radius:9px;font-size:12px}
+.garment-type-popup-form>.form-actions .primary{background:#5145e7;border-color:#5145e7;color:white}.garment-type-popup-form>.form-actions .primary:hover{background:#4338ca}
+.garment-type-popup-form>.stock-form-error{margin:0 20px 16px}
+
+.garment-types-master .garment-type-list-filter{background:#edf4ff;border:1px solid #c9dbf4;border-radius:11px;padding:16px;margin-bottom:16px}.garment-types-master .garment-type-list-filter>label{color:#28578e;font-weight:600}.garment-types-master .garment-type-list-filter select{background:#fff;border-color:#b9cde8}
+
+/* Readable garment catalog text and availability actions. */
+.garment-types-master .garment-type-list-filter>label{font-size:13px}
+.garment-types-master .garment-type-list-filter select,.garment-types-master .garment-type-list-filter button{font-size:13px}
+.garment-types-master .connection-history-table th{font-size:13px}
+.garment-types-master .connection-history-table td,.garment-types-master .connection-history-table input,.garment-types-master .connection-history-table select{font-size:13px}
+.garment-types-master .connection-history-table input,.garment-types-master .connection-history-table select{min-height:38px}
+.garment-types-master .garment-deactivate-button,.garment-types-master .garment-activate-button{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:8px 14px;border-radius:8px;font:600 13px 'DM Sans',sans-serif;cursor:pointer;white-space:nowrap}
+.garment-types-master .garment-deactivate-button{background:#fff1e5;border:1px solid #f6ba82;color:#a8460b}
+.garment-types-master .garment-deactivate-button:hover{background:#ffdfbf;border-color:#ea9b50}
+.garment-types-master .garment-activate-button{background:#e5f6ee;border:1px solid #98d6b8;color:#087549}
+.garment-types-master .garment-activate-button:hover{background:#cceedd;border-color:#64b991}
+.garment-types-master .garment-deactivate-button:focus-visible,.garment-types-master .garment-activate-button:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}
+
+.work-type-batch-modal{width:min(850px,100%)}
+.work-type-batch-body{padding:16px 18px;max-height:60vh;overflow:auto}
+.work-type-batch-row{display:grid;grid-template-columns:minmax(150px,2fr) minmax(65px,.7fr) minmax(75px,.8fr) minmax(75px,.8fr) minmax(95px,1fr) 30px;gap:9px;align-items:end;padding:12px;margin-bottom:10px;border:1px solid #e1e8f3;border-radius:9px;background:#f8faff}
+.garment-type-batch-row{grid-template-columns:minmax(180px,1.8fr) minmax(140px,1fr) minmax(180px,1.8fr) 30px}
+.work-type-batch-row label{display:grid;gap:5px;min-width:0;font-size:12px;color:#345b91}
+.work-type-batch-row input,.work-type-batch-row select{box-sizing:border-box;width:100%;min-width:0;height:34px;border:1px solid #d2dbe8;border-radius:7px;padding:6px 8px;font:12px 'DM Sans',sans-serif;background:white;color:#334155}
+.work-type-remove-row{height:34px;display:grid;place-items:center;border:1px solid #fecaca;border-radius:7px;background:#fff1f2;color:#dc2626;cursor:pointer}.work-type-remove-row:disabled{opacity:.35;cursor:default}
+.work-type-add-row{display:inline-flex;align-items:center;gap:6px;background:#eef2ff!important;border-color:#c7d2fe!important;color:#4f46e5!important;padding:8px 12px!important}
+@media(max-width:650px){.work-type-batch-row{grid-template-columns:repeat(2,minmax(0,1fr))}.work-type-remove-row{justify-self:end;width:34px}}
+
+.work-type-master-panel .work-type-list-filter{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:0 0 18px;padding:16px;background:#edf4ff;border:1px solid #c9dbf4;border-radius:11px}
+.work-type-list-filter>label{flex:1;min-width:170px;display:grid;gap:7px;font-size:13px;font-weight:600;color:#28578e}
+.work-type-list-filter input,.work-type-list-filter select{height:38px;box-sizing:border-box;width:100%;padding:8px 11px;border:1px solid #b9cde8;border-radius:7px;background:#fff;font-size:13px;color:#334155}
+.work-type-list-filter>.work-type-add-shortcut{margin-left:auto}.work-type-empty{padding:18px;color:#64748b;font-size:13px}
+
+/* Compact work master and stronger dialog header. */
+.work-type-master-panel .work-type-list-filter{padding:12px;gap:10px;margin-bottom:14px}
+.work-type-list-filter>label{font-size:12px;gap:5px}
+.work-type-list-filter input,.work-type-list-filter select{height:35px;font-size:12px}
+.work-type-master-panel .work-type-add-shortcut{min-height:36px;padding:8px 14px;font-size:12px}
+.work-type-master-panel .master-row{padding:7px 10px;gap:8px}
+.work-type-master-panel .master-row input,.work-type-master-panel .master-row select{height:33px;font-size:12px}
+.work-type-master-panel .master-head{padding:10px;font-size:11px}
+.work-type-master-panel .row-actions button{height:32px;padding:6px 10px;font-size:11px}
+.work-type-batch-modal>.form-title{background:#17467f;border-bottom:1px solid #123966;padding:15px 18px}
+.work-type-batch-modal>.form-title h3{color:#fff;font-size:15px;font-weight:600}
+.work-type-batch-modal .bom-modal-close{color:#e3edff;background:#ffffff12}
+.work-type-batch-modal .bom-modal-close:hover{background:#ffffff26;color:white}
+.work-type-batch-modal .form-actions .primary{background:#17467f;border-color:#17467f}
+.work-type-batch-modal .form-actions .primary:hover{background:#103760;border-color:#103760}
+
+/* Match the Add Garment Type popup header. */
+.work-type-batch-modal>.form-title{background:#edf3ff;border-bottom:1px solid #dce8fc;padding:17px 20px}
+.work-type-batch-modal>.form-title h3{color:#225da5;font-size:15px;font-weight:600}
+.work-type-batch-modal .bom-modal-close{color:#7b8798;background:transparent}
+.work-type-batch-modal .bom-modal-close:hover{background:#dce8fc;color:#225da5}
+
+/* Garment Prices Master: coloured first-row filter bar, summary panels, and blue table header. */
+.garment-price-filter-bar{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;background:#edf4ff;border:1px solid #c9dbf4;border-radius:11px;padding:12px 14px;margin-bottom:14px}
+.garment-price-search{display:flex;align-items:center;gap:7px;flex:1 1 220px;min-width:170px;background:#fff;border:1px solid #b9cde8;border-radius:7px;padding:0 10px;height:36px}
+.garment-price-search input{width:100%;border:0;outline:0;background:transparent;font:12px 'DM Sans',sans-serif;color:#1e293b}
+.garment-price-filter-bar .price-filter{display:grid;gap:4px;font-size:12px;font-weight:600;color:#28578e}
+.garment-price-filter-bar .price-filter select{height:36px;padding:6px 10px;font-size:12px;border:1px solid #b9cde8;border-radius:7px;background:#fff;color:#1e293b}
+.garment-price-filter-bar .garment-price-presets-btn{margin-left:auto;height:36px;padding:0 12px;font-size:12px;background:#fff;border-color:#b9cde8;color:#225da5;font-weight:600}
+.garment-price-filter-bar .garment-price-presets-btn:hover{background:#dce8fc}
+.garment-price-summary-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:16px}
+.garment-price-stat{padding:11px 14px;border-radius:10px;border:1px solid transparent}
+.garment-price-stat span{display:block;font-size:11px;font-weight:700;letter-spacing:.3px}
+.garment-price-stat strong{display:block;font-size:19px;margin-top:3px}
+.garment-price-stat.is-total{background:#eef2ff;border-color:#c7d2fe}.garment-price-stat.is-total span{color:#3730a3}.garment-price-stat.is-total strong{color:#1e1b4b}
+.garment-price-stat.is-types{background:#ecfdf5;border-color:#a7f3d0}.garment-price-stat.is-types span{color:#065f46}.garment-price-stat.is-types strong{color:#047857}
+.garment-price-stat.is-sizes{background:#eff6ff;border-color:#bfdbfe}.garment-price-stat.is-sizes span{color:#1e40af}.garment-price-stat.is-sizes strong{color:#1d4ed8}
+.garment-price-stat.is-qualities{background:#fdf4ff;border-color:#e9d5ff}.garment-price-stat.is-qualities span{color:#7e22ce}.garment-price-stat.is-qualities strong{color:#9333ea}
+.garment-price-panel table thead th{background:#225da5;color:#fff;border-color:#225da5;padding:13px 12px;font-size:12px;font-weight:700}
+
+/* Standard Master pages: coloured filter bars and blue table column headers across all Master sub-tabs. */
+.app .content .wage-masters-body table thead th{background:#225da5;color:#fff;border-color:#225da5;padding:13px 12px;font-size:12px;font-weight:700}
+.app .content .wage-masters-body :is(.job-card-filters,.bom-master>.filterbar){background:#edf4ff;border:1px solid #c9dbf4;border-radius:11px;padding:14px 16px;margin-bottom:16px;align-items:flex-end}
+.app .content .wage-masters-body :is(.job-card-filters,.bom-master>.filterbar)>label{color:#28578e;font-weight:600;font-size:12px}
+.app .content .wage-masters-body :is(.job-card-filters,.bom-master>.filterbar) :is(input,select){background:#fff;border-color:#b9cde8;height:36px}
+
+/* Dashboard polish: coloured filter bar, compact coloured summary panels, refined chart panels, and blue table header. */
+.business-dashboard .dashboard-heading{margin-bottom:12px}
+.business-dashboard .dashboard-heading .dashboard-colour-title{color:#17467f!important;font-size:23px!important;letter-spacing:-.4px;padding:2px 0}
+.business-dashboard .dashboard-title-badges{margin-top:6px;gap:6px}
+.business-dashboard .dashboard-title-badges>span{background:#edf4ff;border:1px solid #c9dbf4;color:#225da5;font-weight:600;padding:4px 10px;font-size:11px}
+.business-dashboard .dashboard-heading .filterbar{background:#edf4ff;border:1px solid #c9dbf4;border-radius:11px;padding:10px 14px;gap:10px}
+.business-dashboard .dashboard-heading .filterbar>label{color:#28578e;font-weight:600;font-size:11px}
+.business-dashboard .dashboard-heading .filterbar :is(input,select){background:#fff;border:1px solid #b9cde8;height:34px;font-size:12px;color:#1e293b}
+.business-dashboard .dashboard-amount-controls{background:#f8fbff;border:1px solid #dbe6f5;border-radius:9px;padding:6px 12px;margin-bottom:12px;color:#3b5575;font-size:11px}
+.business-dashboard .dashboard-amount-controls button{background:#fff;border-color:#b9cde8;color:#225da5;font-weight:600;padding:5px 10px;border-radius:7px}
+.business-dashboard .dashboard-overview-cards{gap:9px;margin:0 0 14px}
+.business-dashboard .dashboard-overview-card{padding:9px 10px;gap:8px;border-radius:10px;background:linear-gradient(135deg,var(--card-tint) 0%,#fff 100%);border:1px solid var(--card-border,#dbe5ee);border-top:3px solid var(--card-colour);box-shadow:0 2px 8px #162d4408}
+.business-dashboard .overview-card-icon{padding:6px;border-radius:8px;background:#fff;border:1px solid var(--card-border,#dbe5ee);color:var(--card-colour);flex-shrink:0}
+.business-dashboard .overview-card-icon svg{width:15px;height:15px}
+.business-dashboard .overview-card-copy{gap:2px}
+.business-dashboard .overview-card-copy>span{font-size:10.5px;font-weight:700;color:#334155}
+.business-dashboard .overview-card-copy>strong{font-size:17px;font-weight:800;line-height:1.15;color:#0f172a}
+.business-dashboard .overview-card-copy>small{font-size:9px;line-height:1.25;color:#64748b}
+.business-dashboard .tone-blue{--card-colour:#2563eb;--card-tint:#edf4ff;--card-border:#bfd6fc}
+.business-dashboard .tone-orange{--card-colour:#d97706;--card-tint:#fff7e6;--card-border:#fde0a6}
+.business-dashboard .tone-green{--card-colour:#059669;--card-tint:#ecfdf5;--card-border:#a7f3d0}
+.business-dashboard .tone-purple{--card-colour:#7c3aed;--card-tint:#f5f0ff;--card-border:#ddd6fe}
+.business-dashboard .tone-teal{--card-colour:#0d9488;--card-tint:#ebfbf9;--card-border:#99f6e4}
+.business-dashboard .tone-red{--card-colour:#e0445d;--card-tint:#fff1f3;--card-border:#fecdd6}
+.business-dashboard .dashboard-main-panels>.card{border:1px solid #d5e2f2;border-radius:12px;box-shadow:0 3px 12px #162d4408;padding:16px}
+.business-dashboard .dashboard-main-panels .cardhead{border-bottom:1px solid #e6eef8;padding:0 0 10px;margin-bottom:12px}
+.business-dashboard .dashboard-main-panels .cardhead h2{color:#173c6e;font-size:15px}
+.business-dashboard .dashboard-main-panels .cardhead p{color:#5c728f;font-size:11px}
+.business-dashboard .dashboard-stock-note{background:#edf4ff;border:1px solid #c9dbf4;color:#1e3a5f;font-weight:600}
+.app .content.business-dashboard>.module-table{border:1px solid #d5e2f2;border-radius:12px}
+.app .content.business-dashboard>.module-table .cardhead h2{color:#173c6e}
+.app .content.business-dashboard>.module-table table thead th{background:#225da5;color:#fff;border-color:#225da5;padding:12px;font-size:12px;font-weight:700}
+
+/* School Orders pages: coloured filter panels, Sync/Clear buttons, blue column headers, and Grm-Connection-ID tab. */
+.app .content.garment-school-orders :is(.filterbar,.connection-history-filters){background:#edf4ff;border:1px solid #c9dbf4;border-radius:11px;padding:13px 16px;margin-bottom:16px;align-items:flex-end}
+.app .content.garment-school-orders :is(.filterbar,.connection-history-filters)>label{color:#28578e;font-weight:600;font-size:12px}
+.app .content.garment-school-orders :is(.filterbar,.connection-history-filters) :is(input,select){background:#fff;border:1px solid #b9cde8;height:36px;border-radius:7px}
+.garment-school-orders .school-clear-btn{background:#fff!important;border:1px solid #93b8e8!important;color:#225da5!important;font-weight:600;height:36px;padding:0 14px;border-radius:8px}
+.garment-school-orders .school-clear-btn:hover{background:#dce8fc!important}
+.garment-school-orders .school-sync-btn{display:inline-flex;align-items:center;gap:6px;background:#225da5!important;border:1px solid #225da5!important;color:#fff!important;font-weight:600;height:36px;padding:0 14px;border-radius:8px;cursor:pointer}
+.garment-school-orders .school-sync-btn:hover{background:#17467f!important;border-color:#17467f!important}
+.garment-school-orders .school-sync-btn svg{width:15px;height:15px}
+.app .content.garment-school-orders table thead th{background:#225da5;color:#fff;border-color:#225da5;padding:13px 12px;font-size:12px;font-weight:700}
+.garment-connection-panel{padding:18px}
+.garment-connection-panel .cardhead{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:0 0 14px;border-bottom:1px solid #e6eef8;margin-bottom:14px}
+.garment-connection-panel .cardhead h2{color:#173c6e;margin:0}
+.garment-connection-panel .cardhead p{margin:3px 0 0;font-size:12px;color:#5c728f}
+.garment-connection-panel .garment-business-actions{display:flex;gap:8px;flex-wrap:wrap}
+
+/* Customers & Schools: coloured filter bar, Clear button, summary boxes, blue column header, and coloured 3-dot Actions button. */
+.app .content.customers-schools-page .customers-schools-filter{background:#edf4ff;border:1px solid #c9dbf4;border-radius:11px;padding:13px 16px;margin-bottom:14px;align-items:flex-end}
+.app .content.customers-schools-page .customers-schools-filter>label{color:#28578e;font-weight:600;font-size:12px}
+.app .content.customers-schools-page .customers-schools-filter :is(input,select){background:#fff;border:1px solid #b9cde8;height:36px;border-radius:7px}
+.customers-schools-page .cs-clear-btn{background:#fff!important;border:1px solid #93b8e8!important;color:#225da5!important;font-weight:600;height:36px;padding:0 14px;border-radius:8px}
+.customers-schools-page .cs-clear-btn:hover{background:#dce8fc!important}
+.cs-summary-grid{display:grid;grid-template-columns:repeat(3,minmax(130px,220px));gap:10px;margin-bottom:14px}
+.cs-stat{padding:9px 14px;border-radius:10px;border:1px solid transparent}
+.cs-stat span{display:block;font-size:10.5px;font-weight:700;letter-spacing:.3px}
+.cs-stat strong{display:block;font-size:18px;margin-top:2px}
+.cs-stat.is-total{background:#eef2ff;border-color:#c7d2fe}.cs-stat.is-total span{color:#3730a3}.cs-stat.is-total strong{color:#1e1b4b}
+.cs-stat.is-active{background:#ecfdf5;border-color:#a7f3d0}.cs-stat.is-active span{color:#065f46}.cs-stat.is-active strong{color:#047857}
+.cs-stat.is-inactive{background:#fff1f2;border-color:#fecdd3}.cs-stat.is-inactive span{color:#be123c}.cs-stat.is-inactive strong{color:#9f1239}
+.app .content.customers-schools-page table thead th{background:#225da5;color:#fff;border-color:#225da5;padding:13px 12px;font-size:12px;font-weight:700}
+.customers-schools-page .action-menu-btn{background:#edf4ff;border:1px solid #93b8e8;color:#225da5;font-weight:700}
+.customers-schools-page .action-menu-btn:hover{background:#dce8fc;border-color:#225da5}
+@media(max-width:650px){.cs-summary-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* Measurements pages: coloured panels, one-row filter bars, coloured Add Row/Delete/Clear buttons, and blue table headers. */
+.app .content.measurements-page .filterbar:not(.requirement-common-fields){background:#edf4ff;border:1px solid #c9dbf4;border-radius:11px;padding:12px 14px;margin-bottom:14px;display:flex;flex-wrap:nowrap;gap:10px;align-items:flex-end}
+.app .content.measurements-page .filterbar:not(.requirement-common-fields)>label{flex:1 1 0;min-width:0;color:#28578e;font-weight:600;font-size:12px}
+.app .content.measurements-page .filterbar:not(.requirement-common-fields) :is(input,select){background:#fff;border:1px solid #b9cde8;height:36px;border-radius:7px;width:100%;min-width:0}
+.app .content.measurements-page .filterbar:not(.requirement-common-fields)>button{flex-shrink:0;height:36px;white-space:nowrap}
+.app .content.measurements-page .filterbar .outline,.measurements-page .req-clear-btn{background:#fff!important;border:1px solid #93b8e8!important;color:#225da5!important;font-weight:600}
+.app .content.measurements-page .filterbar .outline:hover,.measurements-page .req-clear-btn:hover{background:#dce8fc!important}
+.measurements-page .requirement-common-fields{background:#edf4ff;border:1px solid #c9dbf4;border-radius:11px;padding:13px 16px;margin-bottom:14px}
+.measurements-page .requirement-common-fields>label{color:#28578e;font-weight:600;font-size:12px}
+.measurements-page .requirement-common-fields :is(input,select){background:#fff;border:1px solid #b9cde8;height:36px;border-radius:7px}
+.measurements-page :is(.requirement-lines,.bulk-order-lines){background:#f4f8ff;border:1px solid #c9dbf4;border-radius:11px;padding:16px}
+.measurements-page :is(.requirement-lines,.bulk-order-lines)>legend{color:#17467f;font-weight:700;font-size:13px;background:#fff;border:1px solid #c9dbf4;border-radius:7px;padding:3px 10px}
+.measurements-page .requirement-line{background:#fff;border:1px solid #dbe6f5;border-radius:9px;padding:12px;margin-bottom:10px}
+.measurements-page .requirement-line label{color:#28578e;font-weight:600}
+.measurements-page .requirement-line :is(input,select){border-color:#b9cde8}
+.measurements-page .requirement-line>.work-type-remove-row{margin-top:22px;height:38px}
+.app .content.measurements-page table thead th{background:#225da5;color:#fff;border-color:#225da5;padding:13px 12px;font-size:12px;font-weight:700}
+.measurements-page .action-menu-btn{background:#edf4ff;border:1px solid #93b8e8;color:#225da5;font-weight:700}
+.measurements-page .action-menu-btn:hover{background:#dce8fc;border-color:#225da5}
+@media(max-width:1050px){.app .content.measurements-page .filterbar:not(.requirement-common-fields){flex-wrap:wrap}.app .content.measurements-page .filterbar:not(.requirement-common-fields)>label{flex:1 1 150px}}
+
+/* Production pages (Customer Production, School Production, Job Cards): coloured filter bar, buttons, and blue column headers. */
+.app .production-workspace .filterbar{background:#edf4ff;border:1px solid #c9dbf4;border-radius:11px;padding:13px 16px;margin-bottom:14px;align-items:flex-end}
+.app .production-workspace .filterbar>label{color:#28578e;font-weight:600;font-size:12px}
+.app .production-workspace .filterbar :is(input,select){background:#fff;border:1px solid #b9cde8;height:36px;border-radius:7px}
+.app .production-workspace :is(.filterbar .outline,.form-actions .outline,.job-table-actions .outline,.production-order-more){background:#edf4ff!important;border:1px solid #93b8e8!important;color:#225da5!important;font-weight:600}
+.app .production-workspace :is(.filterbar .outline,.form-actions .outline,.job-table-actions .outline,.production-order-more):hover{background:#dce8fc!important;border-color:#225da5!important}
+.app .production-workspace table thead th,.app .production-workspace .production-order-table th:last-child{background:#225da5!important;color:#fff!important;border-color:#225da5!important;padding:13px 12px;font-size:12px;font-weight:700}
+
+/* School & Customer popups: standard light blue header, coloured buttons, and compact layout to fit without scrolling. */
+:is(.customers-schools-page,.production-workspace) .stock-modal-overlay{align-items:center;padding:16px}
+:is(.customers-schools-page,.production-workspace) .stock-modal-overlay>:is(.entry-modal,.detail-modal,.photo-modal){padding:18px 20px;border-radius:12px;max-height:calc(100dvh - 32px);overflow-y:auto}
+:is(.customers-schools-page,.production-workspace) .stock-modal-overlay>.entry-modal{width:min(880px,95vw)}
+:is(.customers-schools-page,.production-workspace) .stock-modal-overlay>:is(.entry-modal,.detail-modal,.photo-modal)>:is(.form-title,.cardhead){background:#edf3ff;border-bottom:1px solid #dce8fc;margin:-18px -20px 14px;padding:13px 20px;border-radius:12px 12px 0 0}
+:is(.customers-schools-page,.production-workspace) .stock-modal-overlay>:is(.entry-modal,.detail-modal,.photo-modal)>:is(.form-title,.cardhead) :is(h2,h3){color:#225da5;font-size:16px;margin:0}
+:is(.customers-schools-page,.production-workspace) .stock-modal-overlay>:is(.entry-modal,.detail-modal,.photo-modal)>:is(.form-title,.cardhead) p{color:#4b6c94;font-size:11.5px;margin:2px 0 0}
+:is(.customers-schools-page,.production-workspace) .stock-modal-overlay .entry-modal .form-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px}
+:is(.customers-schools-page,.production-workspace) .stock-modal-overlay .entry-modal .form-grid label{font-size:11.5px;gap:4px;color:#28578e;font-weight:600}
+:is(.customers-schools-page,.production-workspace) .stock-modal-overlay .entry-modal .form-grid :is(input,select){height:34px;padding:6px 9px;font-size:12px;border-color:#b9cde8}
+:is(.customers-schools-page,.production-workspace) .stock-modal-overlay .entry-modal .garment-heading{margin:10px 0 8px;padding-bottom:6px}
+:is(.customers-schools-page,.production-workspace) .stock-modal-overlay .entry-modal .form-actions{margin-top:14px;padding-top:12px;border-top:1px solid #e5e7eb}
+:is(.customers-schools-page,.production-workspace) .stock-modal-overlay .outline{background:#fff;border-color:#93b8e8;color:#225da5;font-weight:600}
+:is(.customers-schools-page,.production-workspace) .stock-modal-overlay .outline:hover{background:#dce8fc}
+:is(.customers-schools-page,.production-workspace) .stock-modal-overlay .form-actions .primary{background:#17467f;border-color:#17467f}
+:is(.customers-schools-page,.production-workspace) .stock-modal-overlay .form-actions .primary:hover{background:#103760;border-color:#103760}
+@media(max-width:700px){:is(.customers-schools-page,.production-workspace) .stock-modal-overlay .entry-modal .form-grid{grid-template-columns:1fr 1fr}}
+
+/* Inventory pages: one-row coloured filters, aligned Stock Records + Add Stock, blue headers, sticky right Actions, and Add Stock modal. */
+.app .content.inventory-page .filterbar{background:#edf4ff;border:1px solid #c9dbf4;border-radius:11px;padding:12px 14px;margin-bottom:14px;display:flex;flex-wrap:nowrap;gap:10px;align-items:flex-end}
+.app .content.inventory-page .filterbar>label{flex:1 1 0;min-width:0;color:#28578e;font-weight:600;font-size:12px}
+.app .content.inventory-page .filterbar :is(input,select){background:#fff;border:1px solid #b9cde8;height:36px;border-radius:7px;width:100%;min-width:0}
+.app .content.inventory-page .filterbar>button{flex-shrink:0;height:36px;white-space:nowrap}
+.app .content.inventory-page .filterbar .outline,.app .content.inventory-page .table-actions .outline{background:#fff!important;border:1px solid #93b8e8!important;color:#225da5!important;font-weight:600;height:36px;white-space:nowrap}
+.app .content.inventory-page .filterbar .outline:hover,.app .content.inventory-page .table-actions .outline:hover{background:#dce8fc!important}
+.inventory-page .cardhead-actions,.inventory-page .table-actions{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;white-space:nowrap}
+.inventory-page .cardhead-actions .smallsearch{margin:0;height:36px}
+.app .content.inventory-page table thead th{background:#225da5;color:#fff;border-color:#225da5;padding:13px 12px;font-size:12px;font-weight:700}
+.app .content.inventory-page .module-table table th:last-child,.app .content.inventory-page .module-table table td:last-child{position:sticky;right:0;z-index:2;white-space:nowrap;box-shadow:-5px 0 8px -7px #456078}
+.app .content.inventory-page .module-table table thead th:last-child{background:#225da5;color:#fff;z-index:3}
+.app .content.inventory-page .module-table table tbody td:last-child{background:#fff}
+.inventory-page .stock-row-actions{display:inline-flex;align-items:center;gap:6px;flex-wrap:nowrap;white-space:nowrap}
+.inventory-page .stock-modal-overlay,.material-entry-overlay{align-items:center;padding:16px}
+:is(.inventory-page .stock-modal-overlay,.material-entry-overlay)>:is(.entry-modal,.detail-modal,.stock-modal){padding:18px 20px;border-radius:12px;width:min(900px,95vw);max-height:calc(100dvh - 32px);overflow-y:auto}
+:is(.inventory-page .stock-modal-overlay,.material-entry-overlay)>:is(.entry-modal,.detail-modal,.stock-modal)>:is(.form-title,.cardhead){background:#edf3ff;border-bottom:1px solid #dce8fc;margin:-18px -20px 14px;padding:13px 20px;border-radius:12px 12px 0 0}
+:is(.inventory-page .stock-modal-overlay,.material-entry-overlay)>:is(.entry-modal,.detail-modal,.stock-modal)>:is(.form-title,.cardhead) :is(h2,h3){color:#225da5;font-size:16px;margin:0}
+:is(.inventory-page .stock-modal-overlay,.material-entry-overlay)>:is(.entry-modal,.detail-modal,.stock-modal)>:is(.form-title,.cardhead) p{color:#4b6c94;font-size:11.5px;margin:2px 0 0}
+:is(.inventory-page .stock-modal-overlay,.material-entry-overlay) .form-grid label,:is(.inventory-page .stock-modal-overlay,.material-entry-overlay) .bulk-order-line label,:is(.inventory-page .stock-modal-overlay,.material-entry-overlay) .stock-product-selector label{color:#28578e;font-weight:600;font-size:12px}
+:is(.inventory-page .stock-modal-overlay,.material-entry-overlay) :is(input,select){border-color:#b9cde8}
+:is(.inventory-page .stock-modal-overlay,.material-entry-overlay) .bulk-order-lines{background:#f4f8ff;border:1px solid #c9dbf4;border-radius:11px;padding:14px;margin-top:14px}
+:is(.inventory-page .stock-modal-overlay,.material-entry-overlay) .bulk-order-lines>legend{color:#17467f;font-weight:700;font-size:13px;background:#fff;border:1px solid #c9dbf4;border-radius:7px;padding:3px 10px}
+:is(.inventory-page .stock-modal-overlay,.material-entry-overlay) .form-actions{margin-top:14px;padding-top:12px;border-top:1px solid #e5e7eb}
+:is(.inventory-page .stock-modal-overlay,.material-entry-overlay) .form-actions .outline{background:#fff;border-color:#93b8e8;color:#225da5;font-weight:600}
+:is(.inventory-page .stock-modal-overlay,.material-entry-overlay) .form-actions .outline:hover{background:#dce8fc}
+:is(.inventory-page .stock-modal-overlay,.material-entry-overlay) .form-actions .primary{background:#17467f;border-color:#17467f}
+:is(.inventory-page .stock-modal-overlay,.material-entry-overlay) .form-actions .primary:hover{background:#103760;border-color:#103760}
+@media(max-width:1050px){.app .content.inventory-page .filterbar{flex-wrap:wrap}.app .content.inventory-page .filterbar>label{flex:1 1 150px}}
+
+/* School Production detail header & coloured buttons. */
+.school-360-modal>.cardhead{background:linear-gradient(135deg,#edf4ff 0%,#f8fbff 100%);border:1px solid #c9dbf4;border-radius:11px;padding:12px 16px!important;margin-bottom:4px}
+.school-360-modal>.cardhead h2{color:#17467f;font-size:21px!important;font-weight:800}
+.school-360-modal>.cardhead .school-header-title span:first-child{background:#dce8fc;color:#17467f!important;padding:2px 8px;border-radius:6px;font-weight:700!important}
+.school-360-modal>.cardhead .outline{background:#fff!important;border:1px solid #93b8e8!important;color:#225da5!important;font-weight:700!important}
+.school-360-modal>.cardhead .outline:hover{background:#dce8fc!important}
+.school-360-modal .school-view-tabs .outline[title="Collect Payment"]{background:#059669!important;border-color:#059669!important;color:#fff!important;font-weight:600}
+.school-360-modal .school-view-tabs .outline[title="Collect Payment"]:hover{background:#047857!important}
+.school-360-modal .school-view-tabs .outline[title="Send SMS"]{background:#4f46e5!important;border-color:#4f46e5!important;color:#fff!important;font-weight:600}
+.school-360-modal .school-view-tabs .outline[title="Send SMS"]:hover{background:#4338ca!important}
+.school-360-modal .school-view-tabs>div:first-child .outline{background:#edf4ff!important;border-color:#93b8e8!important;color:#225da5!important}
+.school-360-modal .school-summary-filter-strip{background:#edf4ff!important;border:1px solid #c9dbf4!important;border-radius:10px!important;padding:10px 14px!important}
+.school-360-modal .school-summary-filter-strip h3{color:#17467f!important}
+.school-360-modal .school-summary-filter-strip .summary-filters>span{color:#28578e!important}
+.school-360-modal .school-summary-filter-strip select{border-color:#b9cde8!important;background:#fff!important}
+.school-360-modal .school-summary-filter-strip .outline{background:#fff!important;border:1px solid #93b8e8!important;color:#225da5!important;font-weight:600}
+.school-360-modal .school-summary-filter-strip .outline:hover{background:#dce8fc!important}
+.school-360-modal,.school-prod-summary-section{min-width:0;max-width:100%;box-sizing:border-box}
+.school-production-page .school-360-modal{overflow-x:hidden!important}
+
+/* Sales & Billing pages: coloured filter bars, blue column headers, coloured buttons, and standard light-blue popups (Quick Sale, etc.). */
+.app .content.billing-page .filterbar{background:#edf4ff;border:1px solid #c9dbf4;border-radius:11px;padding:12px 14px;margin-bottom:14px;align-items:flex-end}
+.app .content.billing-page .filterbar>label{color:#28578e;font-weight:600;font-size:12px}
+.app .content.billing-page .filterbar :is(input,select){background:#fff;border:1px solid #b9cde8;height:36px;border-radius:7px}
+.app .content.billing-page :is(.filterbar .outline,.module-table .outline,.dropdown-trigger){background:#edf4ff!important;border:1px solid #93b8e8!important;color:#225da5!important;font-weight:600}
+.app .content.billing-page :is(.filterbar .outline,.module-table .outline,.dropdown-trigger):hover{background:#dce8fc!important;border-color:#225da5!important}
+.app .content.billing-page table thead th{background:#225da5;color:#fff;border-color:#225da5;padding:13px 12px;font-size:12px;font-weight:700}
+:is(.billing-page .stock-modal-overlay,.commerce-modal){align-items:center;padding:16px}
+:is(.billing-page .stock-modal-overlay,.commerce-modal)>:is(.entry-modal,.detail-modal,.stock-modal,.card){padding:18px 20px;border-radius:12px;width:min(920px,95vw);max-height:calc(100dvh - 32px);overflow-y:auto}
+:is(.billing-page .stock-modal-overlay,.commerce-modal)>:is(.entry-modal,.detail-modal,.stock-modal,.card)>:is(.form-title,.cardhead){background:#edf3ff;border-bottom:1px solid #dce8fc;margin:-18px -20px 14px;padding:13px 20px;border-radius:12px 12px 0 0}
+:is(.billing-page .stock-modal-overlay,.commerce-modal)>:is(.entry-modal,.detail-modal,.stock-modal,.card)>:is(.form-title,.cardhead) :is(h2,h3){color:#225da5;font-size:16px;margin:0}
+:is(.billing-page .stock-modal-overlay,.commerce-modal)>:is(.entry-modal,.detail-modal,.stock-modal,.card)>:is(.form-title,.cardhead) p{color:#4b6c94;font-size:11.5px;margin:2px 0 0}
+:is(.billing-page .stock-modal-overlay,.commerce-modal) :is(.form-grid,.sale-payment-summary) label{color:#28578e;font-weight:600;font-size:12px}
+:is(.billing-page .stock-modal-overlay,.commerce-modal) :is(input,select){border-color:#b9cde8}
+:is(.billing-page .stock-modal-overlay,.commerce-modal) .bulk-order-lines{background:#f4f8ff;border:1px solid #c9dbf4;border-radius:11px;padding:14px;margin-top:14px}
+:is(.billing-page .stock-modal-overlay,.commerce-modal) .bulk-order-lines>legend{color:#17467f;font-weight:700;font-size:13px;background:#fff;border:1px solid #c9dbf4;border-radius:7px;padding:3px 10px}
+:is(.billing-page .stock-modal-overlay,.commerce-modal) .form-actions{margin-top:14px;padding-top:12px;border-top:1px solid #e5e7eb}
+:is(.billing-page .stock-modal-overlay,.commerce-modal) .form-actions .outline{background:#fff;border-color:#93b8e8;color:#225da5;font-weight:600}
+:is(.billing-page .stock-modal-overlay,.commerce-modal) .form-actions .outline:hover{background:#dce8fc}
+:is(.billing-page .stock-modal-overlay,.commerce-modal) .form-actions .primary{background:#17467f;border-color:#17467f;color:#fff}
+:is(.billing-page .stock-modal-overlay,.commerce-modal) .form-actions .primary:hover{background:#103760;border-color:#103760}
+.commerce-modal .sale-payment-summary{grid-template-columns:1.3fr repeat(3,minmax(0,1fr));gap:8px 14px;margin:10px 0;padding:10px 14px;background:#f4f8ff;border-color:#c9dbf4}
+.commerce-modal .sale-payment-summary>label{grid-column:auto;max-width:none;gap:4px}
+.commerce-modal .sale-payment-summary>div{gap:2px}
+.commerce-modal .sale-payment-summary input{height:34px;padding:6px 10px;font-size:12px}
+.commerce-modal .sale-payment-summary strong{font-size:14px}
+@media(max-width:650px){.commerce-modal .sale-payment-summary{grid-template-columns:1fr 1fr}}
+.commerce-modal>.entry-modal>.form-title{padding:11px 18px;margin:-18px -20px 10px}
+.commerce-modal .form-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 12px}
+.commerce-modal .form-grid label{gap:3px;font-size:11.5px}
+.commerce-modal .form-grid :is(input,select),.commerce-modal .bulk-order-line :is(input,select){height:34px;padding:5px 9px;font-size:12px}
+.commerce-modal .bulk-order-lines{padding:10px 12px;margin-top:10px}
+.commerce-modal .bulk-order-line{margin-bottom:6px}
+@media(max-width:750px){.commerce-modal .form-grid{grid-template-columns:1fr 1fr}}
+.app .content.billing-page .module-table table th:last-child,.app .content.billing-page .module-table table td:last-child{position:sticky;right:0;z-index:2;white-space:nowrap;box-shadow:-5px 0 8px -7px #456078}
+.app .content.billing-page .module-table table thead th:last-child{background:#225da5;color:#fff;z-index:3}
+.app .content.billing-page .module-table table tbody td:last-child{background:#fff}
+
+/* Expenses pages (Vendor List, Expenses, Category Head, Purchases): coloured filters, blue headers, coloured buttons, and light-blue popups. */
+.app .content.expenses-page .filterbar{background:#edf4ff;border:1px solid #c9dbf4;border-radius:11px;padding:12px 14px;margin-bottom:14px;align-items:flex-end}
+.app .content.expenses-page .filterbar>label{color:#28578e;font-weight:600;font-size:12px}
+.app .content.expenses-page .filterbar :is(input,select){background:#fff;border:1px solid #b9cde8;height:36px;border-radius:7px}
+.app .content.expenses-page :is(.filterbar .outline,.module-table .outline,.purchase-view-button){background:#edf4ff!important;border:1px solid #93b8e8!important;color:#225da5!important;font-weight:600}
+.app .content.expenses-page :is(.filterbar .outline,.module-table .outline,.purchase-view-button):hover{background:#dce8fc!important;border-color:#225da5!important}
+.app .content.expenses-page table thead th{background:#225da5;color:#fff;border-color:#225da5;padding:13px 12px;font-size:12px;font-weight:700}
+.expenses-modal-overlay{align-items:center;padding:16px;z-index:15000}
+.expenses-modal-overlay>.entry-modal{padding:18px 20px;border-radius:12px;width:min(860px,95vw);max-height:calc(100dvh - 32px);overflow-y:auto}
+.expenses-modal-overlay>.entry-modal>.form-title{background:#edf3ff;border-bottom:1px solid #dce8fc;margin:-18px -20px 14px;padding:13px 20px;border-radius:12px 12px 0 0}
+.expenses-modal-overlay>.entry-modal>.form-title h2{color:#225da5;font-size:16px;margin:0}
+.expenses-modal-overlay>.entry-modal>.form-title p{color:#4b6c94;font-size:11.5px;margin:2px 0 0}
+.expenses-modal-overlay .form-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px}
+.expenses-modal-overlay .form-grid label{color:#28578e;font-weight:600;font-size:12px;gap:4px}
+.expenses-modal-overlay :is(input,select){height:34px;padding:5px 9px;font-size:12px;border-color:#b9cde8}
+.expenses-modal-overlay .form-actions{margin-top:14px;padding-top:12px;border-top:1px solid #e5e7eb}
+.expenses-modal-overlay .outline{background:#fff;border-color:#93b8e8;color:#225da5;font-weight:600}
+.expenses-modal-overlay .outline:hover{background:#dce8fc}
+.expenses-modal-overlay .form-actions .primary{background:#17467f;border-color:#17467f;color:#fff}
+.expenses-modal-overlay .form-actions .primary:hover{background:#103760;border-color:#103760}
+@media(max-width:700px){.expenses-modal-overlay .form-grid{grid-template-columns:1fr 1fr}}
+
+/* Work Calculation / Salary pages: coloured filter bars, blue column headers, coloured buttons, and light-blue popups. */
+.app .content.wage-workspace .filterbar{background:#edf4ff;border:1px solid #c9dbf4;border-radius:11px;padding:12px 14px;margin-bottom:14px;align-items:flex-end}
+.app .content.wage-workspace .filterbar>label{color:#28578e;font-weight:600;font-size:12px}
+.app .content.wage-workspace .filterbar :is(input,select){background:#fff;border:1px solid #b9cde8;height:36px;border-radius:7px}
+.app .content.wage-workspace :is(.filterbar .outline,.module-table .outline,.advance-actions .outline,.dropdown-trigger,.print-btn){background:#edf4ff!important;border:1px solid #93b8e8!important;color:#225da5!important;font-weight:600}
+.app .content.wage-workspace :is(.filterbar .outline,.module-table .outline,.advance-actions .outline,.dropdown-trigger,.print-btn):hover{background:#dce8fc!important;border-color:#225da5!important}
+.app .content.wage-workspace table thead th{background:#225da5;color:#fff;border-color:#225da5;padding:13px 12px;font-size:12px;font-weight:700}
+.advance-modal-overlay .advance-entry-modal>.cardhead{background:#edf3ff;border-bottom:1px solid #dce8fc;margin:-20px -20px 14px;padding:13px 20px;border-radius:12px 12px 0 0}
+.advance-modal-overlay .advance-entry-modal>.cardhead h2{color:#225da5;font-size:16px;margin:0}
+.advance-modal-overlay .advance-entry-modal>.cardhead p{color:#4b6c94;font-size:11.5px;margin:2px 0 0}
+.advance-modal-overlay .advance-form label,.wage-workspace .salary-modal label{color:#28578e;font-weight:600;font-size:12px}
+.advance-modal-overlay :is(input,select),.wage-workspace .salary-modal input{border-color:#b9cde8}
+.advance-modal-overlay .outline,.wage-workspace .salary-modal .outline{background:#fff;border-color:#93b8e8;color:#225da5;font-weight:600}
+.advance-modal-overlay .outline:hover,.wage-workspace .salary-modal .outline:hover{background:#dce8fc}
+.advance-modal-overlay .primary{background:#17467f;border-color:#17467f;color:#fff}
+.advance-modal-overlay .primary:hover{background:#103760;border-color:#103760}

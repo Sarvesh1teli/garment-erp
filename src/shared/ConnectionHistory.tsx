@@ -14,7 +14,7 @@ export function ConnectionHistory({request,school=false}:{request:(path:string)=
       <label>From<input type="date" value={from} onChange={e=>{setFrom(e.target.value);setPage(1);}}/></label>
       <label>To<input type="date" value={to} onChange={e=>{setTo(e.target.value);setPage(1);}}/></label>
       <label>Status<select value={status} onChange={e=>{setStatus(e.target.value);setPage(1);}}>{['ALL','PENDING','APPROVED','REJECTED','DISCONNECTED'].map(s=><option key={s} value={s}>{s==='ALL'?'All statuses':s==='PENDING'?'Requested':s}</option>)}</select></label>
-      <button onClick={()=>{setFrom('');setTo('');setStatus('ALL');setPage(1);}}>Clear Filters</button><button disabled={busy} onClick={()=>setRefresh(r=>r+1)}>Refresh</button>
+      <button className="outline school-clear-btn" onClick={()=>{setFrom('');setTo('');setStatus('ALL');setPage(1);}}>Clear Filters</button><button className="school-sync-btn" disabled={busy} onClick={()=>setRefresh(r=>r+1)}>Refresh</button>
     </div>
     {error&&<p role="alert">{error}</p>}
     {busy?<p role="status">Loading history…</p>:!error&&<>
