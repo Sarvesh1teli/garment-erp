@@ -192,9 +192,17 @@ export function SchoolOrdersPage({schools,businessName}:{schools:LocalSchool[];b
   return (
     <section className="content garment-school-orders">
       {notice && (
-        <div className="school-notice closable">
-          {notice}
-          <button onClick={() => setNotice("")}>×</button>
+        <div className="stock-modal-overlay" onClick={() => setNotice("")}>
+          <article className="card measurement-form school-notice-modal" role="dialog" aria-modal="true" aria-label="Notification" onClick={(e) => e.stopPropagation()}>
+            <div className="form-title">
+              <div><h2>Status</h2></div>
+              <button type="button" className="outline" onClick={() => setNotice("")}>Close</button>
+            </div>
+            <p className="school-notice-text" role="status">{notice}</p>
+            <div className="form-actions">
+              <button type="button" className="primary" onClick={() => setNotice("")}>OK</button>
+            </div>
+          </article>
         </div>
       )}
       <div className="measurement-tabs wage-tabs">
@@ -508,24 +516,26 @@ export function SchoolOrdersPage({schools,businessName}:{schools:LocalSchool[];b
                 {selected.rejectionReason}
               </div>
             )}
-            {selected.status!=='DRAFT'&&<div className="form-actions"><button className="outline" disabled={busy} onClick={async()=>{const message=window.prompt('Message to this school about '+selected.orderNo);if(!message?.trim())return;setBusy(true);try{await request(`/api/garment/school-orders/${selected.id}/message`,{method:'POST',signal:AbortSignal.timeout(15000),body:JSON.stringify({message:message.trim()})});setNotice('Message sent to school.');setSelected(null);}catch(e){setNotice(e instanceof Error?e.message:'Unable to send message');}finally{setBusy(false);}}}>Send message to school</button></div>}
-            {selected.status!=='REJECTED'&&<div className="form-actions"><button className="primary" disabled={bulkOrders.some(o=>o.sourceOrderId===selected.id)} onClick={()=>setProductionOrder(selected)}>{bulkOrders.some(o=>o.sourceOrderId===selected.id)?'Added to Production':selected.status==='SUBMITTED'?'Accept & Add to Production':'Add to Production'}</button></div>}
-            {selected.status === "SUBMITTED" && (
-              <div className="form-actions">
-                <button
-                  className="danger-btn"
-                  onClick={() => openOrderAction(selected, "reject")}
-                >
-                  <X /> Reject Order
-                </button>
-                <button
-                  className="primary"
-                  onClick={() => openOrderAction(selected, "accept")}
-                >
-                  <Check /> Accept Order
-                </button>
-              </div>
-            )}
+            <div className="form-actions">
+                {selected.status!=='DRAFT'&&<button className="outline" disabled={busy} onClick={async()=>{const message=window.prompt('Message to this school about '+selected.orderNo);if(!message?.trim())return;setBusy(true);try{await request(`/api/garment/school-orders/${selected.id}/message`,{method:'POST',signal:AbortSignal.timeout(15000),body:JSON.stringify({message:message.trim()})});setNotice('Message sent to school.');setSelected(null);}catch(e){setNotice(e instanceof Error?e.message:'Unable to send message');}finally{setBusy(false);}}}>Send message to school</button>}
+                {selected.status === "SUBMITTED" && (
+                  <button
+                    className="danger-btn"
+                    onClick={() => openOrderAction(selected, "reject")}
+                  >
+                    <X /> Reject Order
+                  </button>
+                )}
+                {selected.status!=='REJECTED'&&<button className="primary" disabled={bulkOrders.some(o=>o.sourceOrderId===selected.id)} onClick={()=>setProductionOrder(selected)}>{bulkOrders.some(o=>o.sourceOrderId===selected.id)?'Added to Production':selected.status==='SUBMITTED'?'Accept & Add to Production':'Add to Production'}</button>}
+                {selected.status === "SUBMITTED" && (
+                  <button
+                    className="primary"
+                    onClick={() => openOrderAction(selected, "accept")}
+                  >
+                    <Check /> Accept Order
+                  </button>
+                )}
+            </div>
           </article>
         </div>
       )}

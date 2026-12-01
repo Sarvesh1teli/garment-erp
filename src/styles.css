@@ -2425,3 +2425,67 @@ body{font-size:15px;background:#eef5f2;font-family:'DM Sans',system-ui,-apple-sy
 .advance-modal-overlay .outline:hover,.wage-workspace .salary-modal .outline:hover{background:#dce8fc}
 .advance-modal-overlay .primary{background:#17467f;border-color:#17467f;color:#fff}
 .advance-modal-overlay .primary:hover{background:#103760;border-color:#103760}
+
+/* Job Card 5-step visual stepper. */
+.job-stage-stepper{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin:10px 0 12px;padding:10px;border-radius:10px;background:#edf4ff;border:1px solid #c9dbf4}
+.job-step-pill{padding:8px 10px;border-radius:8px;border:1px solid #b9cde8;background:#fff;color:#28578e;font-size:12px;font-weight:600;text-align:left;cursor:pointer;transition:background .15s,border-color .15s}
+.job-step-pill:hover{background:#dce8fc}
+.job-step-pill.is-done{background:#ecfdf5;border-color:#6ee7b7;color:#065f46}
+.job-step-pill.is-active{background:#225da5;border-color:#225da5;color:#fff;font-weight:700}
+.job-step-next{padding:8px 12px;border-radius:8px;border:1px solid #17467f;background:#17467f;color:#fff;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.job-step-next:hover{background:#103760}
+.production-top-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.production-top-row .measurement-tabs{flex:1;min-width:300px;margin-bottom:0}
+.production-quick-actions{display:flex;align-items:center;gap:8px;flex-wrap:nowrap}
+.production-shortcut-in{padding:9px 14px;border-radius:8px;border:1px solid #225da5;background:#225da5;color:#fff;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.production-shortcut-in:hover{background:#17467f}
+.production-shortcut-bill{padding:9px 14px;border-radius:8px;border:1px solid #d97706;background:#d97706;color:#fff;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.production-shortcut-bill:hover{background:#b45309}
+
+/* Job Card popups: standard light-blue header, compact aligned fields, blue inner table headers, and coloured buttons. */
+.production-workspace .cardhead .outline{background:#edf4ff!important;border:1px solid #93b8e8!important;color:#225da5!important;font-weight:600}
+.production-workspace .cardhead .outline:hover{background:#dce8fc!important}
+.job-dialog-overlay{padding:16px}
+.job-dialog-overlay>.job-dialog{padding:18px 20px;border-radius:12px;width:min(940px,95vw);max-height:calc(100dvh - 32px);overflow-y:auto}
+.job-dialog-overlay>.job-dialog>.form-title{background:#edf3ff;border-bottom:1px solid #dce8fc;margin:-18px -20px 12px;padding:12px 20px;border-radius:12px 12px 0 0}
+.job-dialog-overlay>.job-dialog>.form-title h2{color:#225da5;font-size:16px;margin:0}
+.job-dialog-overlay>.job-dialog .form-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 12px}
+.job-dialog-overlay>.job-dialog .form-grid label,.job-dialog-overlay>.job-dialog .job-operation-entry label,.job-dialog-overlay>.job-dialog>label{display:grid;gap:4px;font-size:11.5px;color:#28578e;font-weight:600}
+.job-dialog-overlay>.job-dialog>label{max-width:340px;margin-top:10px}
+.job-dialog-overlay>.job-dialog :is(input,select){height:34px;padding:5px 9px;font-size:12px;border:1px solid #b9cde8;border-radius:7px;background:#fff}
+.job-dialog-overlay>.job-dialog .job-stage-setup{background:#f4f8ff;border:1px solid #c9dbf4;border-radius:10px;padding:10px 12px;margin:10px 0}
+.job-dialog-overlay>.job-dialog .job-operation-entry{background:#f8faff;border:1px solid #dbe6f5;border-radius:9px;padding:10px;margin:8px 0}
+.job-dialog-overlay>.job-dialog .job-operation-entry>.outline{background:#fff1f2;border-color:#fecaca;color:#dc2626;font-weight:600;height:34px}
+.job-dialog-overlay>.job-dialog .job-operation-entry>.outline:disabled{opacity:.35}
+.job-dialog-overlay>.job-dialog>button.outline{background:#eef2ff;border-color:#c7d2fe;color:#4f46e5;font-weight:600;margin-top:4px}
+.job-dialog-overlay>.job-dialog table thead th{background:#225da5!important;color:#fff!important;border-color:#225da5!important;padding:11px 10px;font-size:11.5px;font-weight:700}
+.job-dialog-overlay>.job-dialog table .outline{background:#edf4ff;border:1px solid #93b8e8;color:#225da5;font-weight:600;white-space:nowrap;padding:5px 10px;font-size:11.5px}
+.job-dialog-overlay>.job-dialog table .outline:hover{background:#dce8fc}
+.job-dialog-overlay>.job-dialog .outline{background:#fff;border-color:#93b8e8;color:#225da5;font-weight:600}
+.job-dialog-overlay>.job-dialog .outline:hover{background:#dce8fc}
+.job-dialog-overlay>.job-dialog .form-actions{margin-top:12px;padding-top:12px;border-top:1px solid #e5e7eb}
+.job-dialog-overlay>.job-dialog .form-actions .primary{background:#17467f;border-color:#17467f;color:#fff}
+.job-dialog-overlay>.job-dialog .form-actions .primary:hover{background:#103760}
+@media(max-width:700px){.job-dialog-overlay>.job-dialog .form-grid{grid-template-columns:1fr 1fr}}
+
+/* School Orders View button, Notice popup, and compact light-blue Order Detail modal. */
+.garment-school-orders table .outline{background:#edf4ff!important;border:1px solid #93b8e8!important;color:#225da5!important;font-weight:600;padding:5px 12px;border-radius:7px}
+.garment-school-orders table .outline:hover{background:#dce8fc!important;border-color:#225da5!important}
+.garment-school-orders .stock-modal-overlay{align-items:center;padding:16px}
+.garment-school-orders .stock-modal-overlay>:is(.school-order-detail,.school-notice-modal){padding:18px 20px;border-radius:12px;max-height:calc(100dvh - 32px);overflow-y:auto}
+.garment-school-orders .school-order-detail{width:min(840px,95vw)}
+.garment-school-orders .school-notice-modal{width:min(440px,94vw)}
+.garment-school-orders .school-notice-text{margin:4px 0 8px;font-size:13.5px;color:#1e293b;line-height:1.5}
+.garment-school-orders .stock-modal-overlay .form-title{background:#edf3ff;border-bottom:1px solid #dce8fc;margin:-18px -20px 14px;padding:13px 20px;border-radius:12px 12px 0 0}
+.garment-school-orders .stock-modal-overlay .form-title h2{color:#225da5;font-size:16px;margin:0}
+.garment-school-orders .stock-modal-overlay .form-title p{color:#4b6c94;font-size:11.5px;margin:2px 0 0}
+.garment-school-orders .school-order-detail .detail-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.garment-school-orders .school-order-detail .detail-grid>div{background:#f8faff;border:1px solid #dbe6f5;border-radius:9px;padding:9px 12px}
+.garment-school-orders .school-order-detail .detail-grid span{font-size:11px;color:#28578e;font-weight:600}
+.garment-school-orders .school-order-detail .detail-grid strong{font-size:13px;color:#0f172a;margin-top:2px;display:block}
+.garment-school-orders .stock-modal-overlay .form-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid #e5e7eb}
+.garment-school-orders .stock-modal-overlay .outline{background:#fff;border-color:#93b8e8;color:#225da5;font-weight:600}
+.garment-school-orders .stock-modal-overlay .outline:hover{background:#dce8fc}
+.garment-school-orders .stock-modal-overlay .primary{background:#17467f;border-color:#17467f;color:#fff}
+.garment-school-orders .stock-modal-overlay .primary:hover{background:#103760}
+@media(max-width:700px){.garment-school-orders .school-order-detail .detail-grid{grid-template-columns:1fr 1fr}}

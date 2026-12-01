@@ -891,7 +891,7 @@ export function CustomersSchools({customers,setCustomers,schools,setSchools,stud
   };
   return <section className="content customers-schools-page">
     {!productionMode&&<nav className="customer-school-tabs" aria-label="Customers and schools">{businessMode!=='shop'&&<button type="button" className={tab==='schools'?'active':''} aria-current={tab==='schools'?'page':undefined} onClick={()=>setTab('schools')}><Factory size={15}/><span>Schools</span><small>{schools.length}</small></button>}<button type="button" className={tab==='customers'?'active':''} aria-current={tab==='customers'?'page':undefined} onClick={()=>setTab('customers')}><Users size={15}/><span>Customers</span><small>{customers.length}</small></button></nav>}
-    {tab==='customers'&&overviewCustomer&&<CustomerOverview customer={overviewCustomer} allowFinancial={allowFinancial} onBack={()=>setOverviewCustomer(null)} onNavigate={onNavigate}/>}
+    {tab==='customers'&&overviewCustomer&&<CustomerOverview customer={overviewCustomer} customers={customers} onSelectCustomer={setOverviewCustomer} allowFinancial={allowFinancial} onBack={()=>setOverviewCustomer(null)} onNavigate={onNavigate}/>}
     {tab==='customers'&&!overviewCustomer&&<>
       <div className="filterbar salary-filter customers-schools-filter">
         <label>Customer<select value={customerFilter} onChange={e=>setCustomerFilter(e.target.value)}><option value="All">All Customers</option>{Array.from(new Set(customers.map(c=>c[1]).filter(Boolean))).sort().map(name=><option key={name} value={name}>{name}</option>)}</select></label>

@@ -15,7 +15,7 @@ export function validateGeneralProduction(lines:ProductionLine[]){
   if(!lines.length||lines.some(row=>!row.garment.trim()||!row.size.trim()||!Number.isSafeInteger(row.quantity)||row.quantity<=0||!Number.isSafeInteger(row.done)||row.done<0||row.done>row.quantity))throw Error('Each row needs garment, size, whole quantity, and completed pieces between zero and the required quantity.');
 }
 
-export function GeneralProduction({customers,onInventory,onCreateJobs,initialCustomer}:{initialCustomer?:string;customers:string[][];onInventory:()=>void;onCreateJobs?:(orderId:string)=>void}){
+export function GeneralProduction({customers,onInventory,onCreateJobs,onQuickSale,initialCustomer}:{initialCustomer?:string;customers:string[][];onInventory:()=>void;onCreateJobs?:(orderId:string)=>void;onQuickSale?:(customer?:string)=>void}){
   const catalog=useGarmentTypes();
   const jobs=useJobWork()?.jobs||[];
   const [orders,setOrders]=useStoredState<ProductionOrder[]>('garment-general-production',[]);
@@ -80,7 +80,7 @@ export function GeneralProduction({customers,onInventory,onCreateJobs,initialCus
         <button type="button" className="outline production-order-more" aria-label={`More actions for ${order.reference}`} aria-haspopup="menu" aria-expanded={actionMenu?.id===order.id} onClick={event=>{const rect=event.currentTarget.getBoundingClientRect();setActionMenu(actionMenu?.id===order.id?null:{id:order.id,top:Math.max(8,Math.min(rect.bottom+4,window.innerHeight-70)),left:Math.max(8,Math.min(rect.right-170,window.innerWidth-178))})}}>⋯</button>
       </div>;
     }}/></div>
-    <div className="form-actions"><button className="outline" onClick={onInventory}>Open Ready Garments</button></div>
+    <div className="form-actions"><button className="outline" onClick={onInventory}>Open Ready Garments</button>{onQuickSale&&<button type="button" className="primary" onClick={()=>onQuickSale(filterCustomer||undefined)}>Sell / Bill (Quick Sale)</button>}</div>
     {actionMenu&&createPortal(<div className="production-menu-backdrop" onClick={()=>setActionMenu(null)}><div role="menu" className="dropdown-menu production-order-menu" style={{position:'fixed',top:actionMenu.top,left:actionMenu.left,width:170}} onClick={event=>event.stopPropagation()}><button type="button" role="menuitem" className="dropdown-item" onClick={()=>{const order=orders.find(row=>row.id===actionMenu.id);if(order){setEdit(order.id);setLines(order.lines.map((item,index)=>({...item,id:orderLineKey(item,index)})));setDate(order.date);setRequiredDate(order.requiredDate||'');setCustomer(order.customer);setRemarks(order.remarks);setError('');setShow(true)}setActionMenu(null)}}>Update Progress</button></div></div>,document.body)}
     {show&&createPortal(<div className="stock-modal-overlay material-entry-overlay" onClick={()=>setShow(false)}><article className="card measurement-form entry-modal customer-order-dialog" role="dialog" aria-modal="true" aria-label="General production order" onClick={event=>event.stopPropagation()}>
       <div className="form-title"><h2>{edit?'Update Production Progress':'Add General / Customer Order'}</h2><button className="outline" onClick={()=>setShow(false)}>Close</button></div>
