@@ -48,10 +48,11 @@ export function CustomersSchools({customers,setCustomers,schools,setSchools,stud
   const commerce=useCommerce();
   const nextSchoolId=()=>{const max=schools.reduce((m,s)=>{const match=s.id.match(/SCH-(\d+)$/);return match?Math.max(m,Number(match[1])):m},0);return `SCH-${String(max+1).padStart(3,'0')}`};
   const [tab,setTab]=useState<'customers'|'schools'>(()=>{
-    if(navParams?.tab==='schools') return 'schools';
-    if(navParams?.tab==='customers') return 'customers';
-    return businessMode==='shop'?'customers':'schools';
+    if(businessMode==='school'||navParams?.tab==='schools') return 'schools';
+    if(businessMode==='shop'||navParams?.tab==='customers') return 'customers';
+    return 'schools';
   });
+  useEffect(()=>{if(businessMode==='school'&&tab!=='schools')setTab('schools');else if(businessMode==='shop'&&tab!=='customers')setTab('customers');},[businessMode,tab]);
   const [storedGarmentPrices]=useCommerceState<GarmentPrice[]>('garment-prices',defaultGarmentPrices);
   const garmentPrices=propGarmentPrices??storedGarmentPrices;
   const [smsDraft,setSmsDraft]=useState<SmsDraft|null>(null);
@@ -175,9 +176,15 @@ export function CustomersSchools({customers,setCustomers,schools,setSchools,stud
   const [customerFilter,setCustomerFilter]=useState('All');
   const [customerType,setCustomerType]=useState('All');
   const [customerStatus,setCustomerStatus]=useState('All');
+  const [customerPage,setCustomerPage]=useState(1);
+  const [customerPageSize,setCustomerPageSize]=useState(5);
+  const [customerSort,setCustomerSort]=useState<{col:number;dir:1|-1}|null>(null);
   const [schoolSearch,setSchoolSearch]=useState('');
   const [schoolFilter,setSchoolFilter]=useState('All');
   const [schoolStatus,setSchoolStatus]=useState('All');
+  const [schoolPage,setSchoolPage]=useState(1);
+  const [schoolPageSize,setSchoolPageSize]=useState(5);
+  const [schoolSort,setSchoolSort]=useState<{key:'id'|'name'|'contact'|'phone'|'location'|'status';dir:1|-1}|null>(null);
   const [customerForm,setCustomerForm]=useState({name:'',type:'Retail',phone:'',location:'',status:'Active'});
   const [schoolForm,setSchoolForm]=useState({name:'',contact:'',phone:'',location:'',uniform:'',status:'Active',logo:'',boysPhotos:[] as string[],girlsPhotos:[] as string[],versionYear:academicYear(),versionNote:'',versionAction:'new' as 'new'|'update'});
   const [mediaSchoolId,setMediaSchoolId]=useState(nextSchoolId);
@@ -867,12 +874,32 @@ export function CustomersSchools({customers,setCustomers,schools,setSchools,stud
   },[viewSchool,selectedSummaryRow,students,schoolSales]);
 
   const emptySchoolForm=()=>setSchoolForm({name:'',contact:'',phone:'',location:'',uniform:'',status:'Active',logo:'',boysPhotos:[],girlsPhotos:[],versionYear:academicYear(),versionNote:'',versionAction:'new'});
-  const customerRows=customers.filter(c=>(customerFilter==='All'||c[1]===customerFilter)&&c.join(' ').toLowerCase().includes(customerSearch.toLowerCase())&&(customerType==='All'||c[2]===customerType)&&(customerStatus==='All'||c[5]===customerStatus));
-  const schoolRows=schools.filter(s=>(!Array.isArray(navParams?.attentionSchools)||navParams.attentionSchools.includes(s.name))&&(schoolFilter==='All'||s.name===schoolFilter)&&[s.id,s.name,s.contact,s.phone,s.location,s.uniform,s.status].join(' ').toLowerCase().includes(schoolSearch.trim().toLowerCase())&&(schoolStatus==='All'||s.status===schoolStatus));
+  const filteredCustomerRows=customers.filter(c=>(customerFilter==='All'||c[1]===customerFilter)&&c.join(' ').toLowerCase().includes(customerSearch.toLowerCase())&&(customerType==='All'||c[2]===customerType)&&(customerStatus==='All'||c[5]===customerStatus));
+  const customerRows=customerSort?[...filteredCustomerRows].sort((a,b)=>customerSort.dir*String(a[customerSort.col]||'').localeCompare(String(b[customerSort.col]||''),undefined,{numeric:true,sensitivity:'base'})):filteredCustomerRows;
+  const filteredSchoolRows=schools.filter(s=>(!Array.isArray(navParams?.attentionSchools)||navParams.attentionSchools.includes(s.name))&&(schoolFilter==='All'||s.name===schoolFilter)&&[s.id,s.name,s.contact,s.phone,s.location,s.uniform,s.status].join(' ').toLowerCase().includes(schoolSearch.trim().toLowerCase())&&(schoolStatus==='All'||s.status===schoolStatus));
+  const schoolRows=schoolSort?[...filteredSchoolRows].sort((a,b)=>schoolSort.dir*String(a[schoolSort.key]||'').localeCompare(String(b[schoolSort.key]||''),undefined,{numeric:true,sensitivity:'base'})):filteredSchoolRows;
+  const customerPages=Math.max(1,Math.ceil(customerRows.length/customerPageSize));
+  const safeCustomerPage=Math.min(customerPage,customerPages);
+  const pagedCustomerRows=customerRows.slice((safeCustomerPage-1)*customerPageSize,safeCustomerPage*customerPageSize);
+  const schoolPages=Math.max(1,Math.ceil(schoolRows.length/schoolPageSize));
+  const safeSchoolPage=Math.min(schoolPage,schoolPages);
+  const pagedSchoolRows=schoolRows.slice((safeSchoolPage-1)*schoolPageSize,safeSchoolPage*schoolPageSize);
+  const renderPager=(total:number,page:number,pages:number,pageSize:number,onPage:(p:number)=>void,onPageSize:(size:number)=>void,label:string,unit:string)=>(
+    <div className="table-footer paginated-footer">
+      <span>Showing {total?(page-1)*pageSize+1:0}-{Math.min(page*pageSize,total)} of {total} {unit}</span>
+      <div className="pager">
+        <label>Rows<select aria-label={label} value={pageSize} onChange={e=>{onPageSize(Number(e.target.value));onPage(1);}}>{[5,10,20].map(size=><option key={size} value={size}>{size}</option>)}</select></label>
+        <button type="button" className="outline" disabled={page===1} onClick={()=>onPage(Math.max(1,page-1))}>Prev</button>
+        <span>Page {page} / {pages}</span>
+        <button type="button" className="outline" disabled={page===pages} onClick={()=>onPage(Math.min(pages,page+1))}>Next</button>
+      </div>
+    </div>
+  );
   const uploadSchoolLogo=async(file?:File)=>{if(!file)return;try{const url=await uploadSchoolMedia(file,mediaSchoolId,'school-logo');setSchoolForm(current=>({...current,logo:url}))}catch(error){setToast(error instanceof Error?error.message:'Logo upload failed')}};
   const openProductionSms=(school:School)=>setSmsDraft({recipientName:school.contact||school.name,recipientPhone:school.phone==='-'?'':school.phone,title:`Production update - ${school.name}`,message:`Dear ${school.contact||school.name}, the uniform production status for ${school.name} has been updated. Please contact us for details. - ${company?.name||'Your Business'}`});
   const sendProductionSms=async()=>{if(!smsDraft)return;setSendingSms(true);const result=await sendSmsViaGateway({recipientName:smsDraft.recipientName,recipientPhone:smsDraft.recipientPhone,message:smsDraft.message,referenceType:'school_production',referenceId:smsDraft.title});setSendingSms(false);setToast(result.message);if(result.ok)setSmsDraft(null)};
   const openSchoolProduction=(school:School)=>onNavigate?.('Production',{openSchool:school.name});
+  const openCustomerProduction=(customer:string[])=>onNavigate?.('Production',{tab:'general',productionCustomer:customer[1]});
   const uploadPhotos=async(key:'boysPhotos'|'girlsPhotos',files?:FileList|null)=>{if(!files||!files.length)return;try{const category=key==='boysPhotos'?'boys-dress':'girls-dress';const urls=await Promise.all(Array.from(files).map(file=>uploadSchoolMedia(file,mediaSchoolId,category)));setSchoolForm(current=>({...current,[key]:[...current[key],...urls]}))}catch(error){setToast(error instanceof Error?error.message:'Photo upload failed')}};
   const removePhoto=(key:'boysPhotos'|'girlsPhotos',index:number)=>setSchoolForm(current=>({...current,[key]:current[key].filter((_,i)=>i!==index)}));
   const startEditCustomer=(row:string[])=>{setCustomerForm({name:row[1],type:row[2],phone:row[3],location:row[4],status:row[5]});setEditCustomerId(row[0]);setShowCustomerForm(true)};
@@ -890,15 +917,15 @@ export function CustomersSchools({customers,setCustomers,schools,setSchools,stud
     return <div className="action-menu"><button className="action-menu-btn" title="Actions" onClick={e=>{e.stopPropagation();if(open){setMenuPos(null)}else{const r=(e.currentTarget as HTMLElement).getBoundingClientRect();setMenuPos({key:rowKey,x:Math.min(r.right-132,window.innerWidth-150),y:r.bottom+5})}}}>⋯</button>{open&&<div className="action-menu-drop" style={{left:menuPos.x,top:menuPos.y}} onClick={e=>e.stopPropagation()}><button onClick={()=>{onView();setMenuPos(null)}}><Eye size={14}/> View</button><button onClick={()=>{onEdit();setMenuPos(null)}}><Pencil size={14}/> Edit</button><button className="danger" onClick={()=>{onDelete();setMenuPos(null)}}><Trash2 size={14}/> Delete</button></div>}</div>;
   };
   return <section className="content customers-schools-page">
-    {!productionMode&&<nav className="customer-school-tabs" aria-label="Customers and schools">{businessMode!=='shop'&&<button type="button" className={tab==='schools'?'active':''} aria-current={tab==='schools'?'page':undefined} onClick={()=>setTab('schools')}><Factory size={15}/><span>Schools</span><small>{schools.length}</small></button>}<button type="button" className={tab==='customers'?'active':''} aria-current={tab==='customers'?'page':undefined} onClick={()=>setTab('customers')}><Users size={15}/><span>Customers</span><small>{customers.length}</small></button></nav>}
+    {!productionMode&&<nav className="customer-school-tabs" aria-label="Customers and schools">{businessMode!=='shop'&&<button type="button" className={tab==='schools'?'active':''} aria-current={tab==='schools'?'page':undefined} onClick={()=>setTab('schools')}><Factory size={15}/><span>Schools</span><small>{schools.length}</small></button>}{businessMode!=='school'&&<button type="button" className={tab==='customers'?'active':''} aria-current={tab==='customers'?'page':undefined} onClick={()=>setTab('customers')}><Users size={15}/><span>Customers</span><small>{customers.length}</small></button>}</nav>}
     {tab==='customers'&&overviewCustomer&&<CustomerOverview customer={overviewCustomer} customers={customers} onSelectCustomer={setOverviewCustomer} allowFinancial={allowFinancial} onBack={()=>setOverviewCustomer(null)} onNavigate={onNavigate}/>}
     {tab==='customers'&&!overviewCustomer&&<>
       <div className="filterbar salary-filter customers-schools-filter">
-        <label>Customer<select value={customerFilter} onChange={e=>setCustomerFilter(e.target.value)}><option value="All">All Customers</option>{Array.from(new Set(customers.map(c=>c[1]).filter(Boolean))).sort().map(name=><option key={name} value={name}>{name}</option>)}</select></label>
-        <label>Search<input value={customerSearch} onChange={e=>setCustomerSearch(e.target.value)} placeholder="Zudio, Redflame, phone"/></label>
-        <label>Type<select value={customerType} onChange={e=>setCustomerType(e.target.value)}><option>All</option><option>Retail</option><option>Corporate</option></select></label>
-        <label>Status<select value={customerStatus} onChange={e=>setCustomerStatus(e.target.value)}><option>All</option><option>Active</option><option>Inactive</option></select></label>
-        <button type="button" className="outline cs-clear-btn" onClick={()=>{setCustomerFilter('All');setCustomerSearch('');setCustomerType('All');setCustomerStatus('All');}}>Clear Filters</button>
+        <label>Customer<select value={customerFilter} onChange={e=>{setCustomerFilter(e.target.value);setCustomerPage(1)}}><option value="All">All Customers</option>{Array.from(new Set(customers.map(c=>c[1]).filter(Boolean))).sort().map(name=><option key={name} value={name}>{name}</option>)}</select></label>
+        <label>Search<input value={customerSearch} onChange={e=>{setCustomerSearch(e.target.value);setCustomerPage(1)}} placeholder="Zudio, Redflame, phone"/></label>
+        <label>Type<select value={customerType} onChange={e=>{setCustomerType(e.target.value);setCustomerPage(1)}}><option>All</option><option>Retail</option><option>Corporate</option></select></label>
+        <label>Status<select value={customerStatus} onChange={e=>{setCustomerStatus(e.target.value);setCustomerPage(1)}}><option>All</option><option>Active</option><option>Inactive</option></select></label>
+        <button type="button" className="outline cs-clear-btn" onClick={()=>{setCustomerFilter('All');setCustomerSearch('');setCustomerType('All');setCustomerStatus('All');setCustomerPage(1);}}>Clear Filters</button>
         <button className="primary" onClick={()=>{setEditCustomerId(null);setCustomerForm({name:'',type:'Retail',phone:'',location:'',status:'Active'});setShowCustomerForm(true)}}><Plus size={16}/> Add customer</button>
       </div>
       <div className="cs-summary-grid">
@@ -909,27 +936,29 @@ export function CustomersSchools({customers,setCustomers,schools,setSchools,stud
       {showCustomerForm&&<div className="stock-modal-overlay" onClick={closeCustomerForm}><article className="card measurement-form entry-modal" onClick={e=>e.stopPropagation()}><div className="form-title"><div><h2>{editCustomerId?'Edit customer':'Add customer'}</h2><p>Create retail or corporate customer details.</p></div><button className="outline" onClick={closeCustomerForm}>Close</button></div><div className="form-grid"><label>Customer name<input value={customerForm.name} onChange={e=>setCustomerForm({...customerForm,name:e.target.value})} placeholder="Zudio, Redflame"/></label><label>Type<select value={customerForm.type} onChange={e=>setCustomerForm({...customerForm,type:e.target.value})}><option>Retail</option><option>Corporate</option></select></label><label>Phone<input value={customerForm.phone} onChange={e=>setCustomerForm({...customerForm,phone:e.target.value})} placeholder="Mobile / phone"/></label><label>Location<input value={customerForm.location} onChange={e=>setCustomerForm({...customerForm,location:e.target.value})} placeholder="City or area"/></label><label>Status<select value={customerForm.status} onChange={e=>setCustomerForm({...customerForm,status:e.target.value})}><option>Active</option><option>Inactive</option></select></label></div><div className="form-actions"><button className="outline" onClick={closeCustomerForm}>Cancel</button><button className="primary" onClick={saveCustomer}><Plus size={16}/> {editCustomerId?'Update customer':'Save customer'}</button></div></article></div>}
       <article className="card jobs module-table">
         <table>
-          <thead><tr><th>CUSTOMER ID</th><th>CUSTOMER</th><th>TYPE</th><th>PHONE</th><th>LOCATION</th><th>STATUS</th><th>ACTIONS</th></tr></thead>
-          <tbody>{customerRows.map(r=><tr key={r[0]} onClick={()=>setOverviewCustomer(r)} style={{cursor:'pointer'}}>
+          <thead><tr>{[['CUSTOMER ID',0],['CUSTOMER',1],['TYPE',2],['PHONE',3],['LOCATION',4],['STATUS',5]].map(([label,col])=><th key={String(label)}><button type="button" className="table-sort-button" onClick={()=>{setCustomerSort(cur=>({col:Number(col),dir:cur?.col===Number(col)&&cur.dir===1?-1:1}));setCustomerPage(1);}}>{label}<span aria-hidden="true">{customerSort?.col===Number(col)?(customerSort.dir===1?' ↑':' ↓'):' ↕'}</span></button></th>)}<th>CUSTOMER SUMMARY</th><th>ACTIONS</th></tr></thead>
+          <tbody>{pagedCustomerRows.map(r=><tr key={r[0]} onClick={()=>openCustomerProduction(r)} style={{cursor:'pointer'}}>
             <td><strong>{r[0]}</strong></td>
-            <td><span style={{color:'#007c68',fontWeight:700}}>{r[1]}</span></td>
+            <td><span style={{color:'#007c68',fontWeight:700,textDecoration:'underline'}}>{r[1]}</span></td>
             <td>{r[2]}</td>
             <td>{r[3]}</td>
             <td>{r[4]}</td>
             <td><span className={'status '+(r[5]||'Active').toLowerCase()}>{r[5]||'Active'}</span></td>
+            <td><button className="primary mini-action" onClick={e=>{e.stopPropagation();openCustomerProduction(r)}}>Open Production</button></td>
             <td onClick={e=>e.stopPropagation()}><ActionMenu rowKey={'cus-'+r[0]} onView={()=>setOverviewCustomer(r)} onEdit={()=>startEditCustomer(r)} onDelete={()=>deleteCustomer(r[0])}/></td>
-          </tr>)}{customerRows.length===0&&<tr><td colSpan={7} style={{textAlign:'center',padding:20}}>No customers match the selected filters.</td></tr>}</tbody>
+          </tr>)}{customerRows.length===0&&<tr><td colSpan={8} style={{textAlign:'center',padding:20}}>No customers match the selected filters.</td></tr>}</tbody>
         </table>
+        {renderPager(customerRows.length,safeCustomerPage,customerPages,customerPageSize,setCustomerPage,setCustomerPageSize,'Customers rows per page','customers')}
       </article>
       {viewCustomer&&<div className="stock-modal-overlay" onClick={()=>setViewCustomer(null)}><div className="card detail-modal" onClick={e=>e.stopPropagation()}><div className="cardhead"><div><h2>{viewCustomer[1]}</h2><p>{viewCustomer[0]} · Customer details</p></div><button className="outline" onClick={()=>setViewCustomer(null)}>Close</button></div><div className="detail-grid"><div><span>Customer ID</span><strong>{viewCustomer[0]}</strong></div><div><span>Type</span><strong>{viewCustomer[2]}</strong></div><div><span>Phone</span><strong>{viewCustomer[3]}</strong></div><div><span>Location</span><strong>{viewCustomer[4]}</strong></div><div><span>Status</span><strong>{viewCustomer[5]}</strong></div></div></div></div>}
     </>}
     {tab==='schools'&&<>
       {!productionMode&&<>
       <div className="filterbar salary-filter customers-schools-filter">
-        <label>School<select value={schoolFilter} onChange={e=>setSchoolFilter(e.target.value)}><option value="All">All Schools</option>{Array.from(new Set(schools.map(s=>s.name).filter(Boolean))).sort().map(name=><option key={name} value={name}>{name}</option>)}</select></label>
-        <label>Search<input value={schoolSearch} onChange={e=>setSchoolSearch(e.target.value)} placeholder="School, contact, phone"/></label>
-        <label>Status<select value={schoolStatus} onChange={e=>setSchoolStatus(e.target.value)}><option>All</option><option>Active</option><option>Inactive</option></select></label>
-        <button type="button" className="outline cs-clear-btn" onClick={()=>{setSchoolFilter('All');setSchoolSearch('');setSchoolStatus('All');}}>Clear Filters</button>
+        <label>School<select value={schoolFilter} onChange={e=>{setSchoolFilter(e.target.value);setSchoolPage(1)}}><option value="All">All Schools</option>{Array.from(new Set(schools.map(s=>s.name).filter(Boolean))).sort().map(name=><option key={name} value={name}>{name}</option>)}</select></label>
+        <label>Search<input value={schoolSearch} onChange={e=>{setSchoolSearch(e.target.value);setSchoolPage(1)}} placeholder="School, contact, phone"/></label>
+        <label>Status<select value={schoolStatus} onChange={e=>{setSchoolStatus(e.target.value);setSchoolPage(1)}}><option>All</option><option>Active</option><option>Inactive</option></select></label>
+        <button type="button" className="outline cs-clear-btn" onClick={()=>{setSchoolFilter('All');setSchoolSearch('');setSchoolStatus('All');setSchoolPage(1);}}>Clear Filters</button>
         <button className="primary" onClick={()=>{setEditSchoolId(null);setMediaSchoolId(nextSchoolId());emptySchoolForm();setShowSchoolForm(true)}}><Plus size={16}/> Add school</button>
       </div>
       <div className="cs-summary-grid">
@@ -963,8 +992,8 @@ export function CustomersSchools({customers,setCustomers,schools,setSchools,stud
       </article></div>}
       <article className="card jobs module-table">
         <table>
-          <thead><tr><th>SCHOOL ID</th><th>SCHOOL</th><th>CONTACT</th><th>PHONE</th><th>LOCATION</th><th>STATUS</th><th>SCHOOL SUMMARY</th><th>ACTIONS</th></tr></thead>
-          <tbody>{schoolRows.map(s=><tr key={s.id} onClick={()=>openSchoolProduction(s)} style={{cursor:'pointer'}}>
+          <thead><tr>{([['SCHOOL ID','id'],['SCHOOL','name'],['CONTACT','contact'],['PHONE','phone'],['LOCATION','location'],['STATUS','status']] as const).map(([label,key])=><th key={label}><button type="button" className="table-sort-button" onClick={()=>{setSchoolSort(cur=>({key,dir:cur?.key===key&&cur.dir===1?-1:1}));setSchoolPage(1);}}>{label}<span aria-hidden="true">{schoolSort?.key===key?(schoolSort.dir===1?' ↑':' ↓'):' ↕'}</span></button></th>)}<th>SCHOOL SUMMARY</th><th>ACTIONS</th></tr></thead>
+          <tbody>{pagedSchoolRows.map(s=><tr key={s.id} onClick={()=>openSchoolProduction(s)} style={{cursor:'pointer'}}>
             <td><strong>{s.id}</strong></td>
             <td><div className="school-cell">{s.logo&&<img className="table-thumb" src={assetUrl(s.logo)} alt=""/>}<span style={{color:'#007c68',fontWeight:700,textDecoration:'underline'}}>{s.name}</span></div></td>
             <td>{s.contact}</td>
@@ -975,6 +1004,7 @@ export function CustomersSchools({customers,setCustomers,schools,setSchools,stud
             <td onClick={e=>e.stopPropagation()}><div className="action-menu"><ActionMenu rowKey={'sch-'+s.id} onView={()=>openSchoolProduction(s)} onEdit={()=>startEditSchool(s)} onDelete={()=>deleteSchool(s.id)}/></div></td>
           </tr>)}{schoolRows.length===0&&<tr><td colSpan={8} style={{textAlign:'center',padding:20}}>No schools match the selected filters.</td></tr>}</tbody>
         </table>
+        {renderPager(schoolRows.length,safeSchoolPage,schoolPages,schoolPageSize,setSchoolPage,setSchoolPageSize,'Schools rows per page','schools')}
       </article>
       {photoView&&<div className="stock-modal-overlay" onClick={()=>setPhotoView(null)}>
         <div className="card photo-modal" onClick={e=>e.stopPropagation()}>
@@ -1216,7 +1246,7 @@ export function CustomersSchools({customers,setCustomers,schools,setSchools,stud
               );
             })()}
 
-            <SchoolOrderHistoryView key={viewSchool.name} school={viewSchool.name} orders={bulkOrders} students={students||[]} sales={schoolSales} year={summaryFilterYear} gender={summaryFilterGender} garment={summaryFilterGarment} size={summaryFilterSize}/>
+            <SchoolOrderHistoryView key={viewSchool.name} school={viewSchool.name} orders={bulkOrders} students={students||[]} sales={schoolSales} year={summaryFilterYear} gender={summaryFilterGender} garment={summaryFilterGarment} size={summaryFilterSize} onCreateJob={productionMode&&onNavigate?line=>{setViewSchool(null);lastOpenedSchoolRef.current=null;onNavigate('Production',{tab:'jobs',jobLine:line});}:undefined}/>
 
             <div className="school-prod-summary-section" style={{marginTop:10,marginBottom:16}}>
               <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:10,margin:'0 0 8px'}}>

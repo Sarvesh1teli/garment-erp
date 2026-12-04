@@ -1,3 +1,4 @@
+import { CustomerAdvances } from '../customers/CustomerAdvances';
 import { availableSchoolAdvances, cashPaymentAmount } from '../../shared/schoolAdvances';
 import { currentFinancialYear, inFinancialYear } from '../../shared/financialYear';
 import { PaymentSmsAction } from '../../shared/GarmentReceiptSmsActions';
@@ -19,7 +20,7 @@ import { useCommerceState } from '../../shared/CommerceContext';
 import { openWhatsApp, formatInvoiceWhatsAppMessage, formatPaymentReceiptWhatsAppMessage } from '../../shared/whatsapp';
 
 type Props={businessMode?:BusinessMode;company:CompanySettings;customers:string[][];schools:School[];students:Student[]};
-type Tab='invoices'|'create'|'payments'|'school'|'quick';
+type Tab='invoices'|'create'|'payments'|'school'|'customer-advances'|'quick';
 
 const today=()=>new Date().toISOString().slice(0,10);
 const getAcademicYearFromDate=(dateStr?:string)=>{
@@ -453,6 +454,7 @@ export function BillingPaymentsPage({company,customers,schools,students,navParam
   const [paymentHistoryTo,setPaymentHistoryTo]=useState('');
   const [paymentSchool,setPaymentSchool]=useState('');
   const [paymentForm,setPaymentForm]=useState({invoiceNo:'',date:today(),amount:0,discount:0,mode:'Cash',reference:'',remarks:''});
+  const [advanceCustomer, setAdvanceCustomer] = useState('');
   const [schoolPayment,setSchoolPayment]=useState({school:'',date:today(),amount:0,settlementDiscount:0,paymentMode:'Cash',receiptNo:'',remarks:''});
   const [collectionAlert,setCollectionAlert]=useState<string[]|null>(null);
   const [openInvoiceAction, setOpenInvoiceAction] = useState<string | null>(null);
@@ -834,7 +836,8 @@ export function BillingPaymentsPage({company,customers,schools,students,navParam
           <ArrowLeft size={16}/> Back to {String(navParams?.fromSchool)} Dashboard
         </button>
       </div>
-    )}<div className="measurement-tabs wage-tabs">{commerce&&<button className={tab==='quick'?'active':''} onClick={()=>{setTab('quick');setNewSaleRequest(value=>value+1);}}>Sales &amp; Returns</button>}<button className={tab==='invoices'||tab==='create'?'active':''} onClick={()=>setTab('invoices')}><ReceiptText size={16}/> Bills &amp; Payments</button><button className={tab==='payments'?'active':''} onClick={()=>{setCollectOpen(false);setPaymentSubTab('history');setTab('payments');}}><Save size={16}/> Payment History</button>{businessMode!=='shop'&&<button className={tab==='school'?'active':''} onClick={()=>setTab('school')}><Users size={16}/> School Payments &amp; Advances</button>}</div>
+    )}<div className="measurement-tabs wage-tabs">{commerce&&<button className={tab==='quick'?'active':''} onClick={()=>{setTab('quick');setNewSaleRequest(value=>value+1);}}>Sales &amp; Returns</button>}<button className={tab==='invoices'||tab==='create'?'active':''} onClick={()=>setTab('invoices')}><ReceiptText size={16}/> Bills &amp; Payments</button><button className={tab==='payments'?'active':''} onClick={()=>{setCollectOpen(false);setPaymentSubTab('history');setTab('payments');}}><Save size={16}/> Payment History</button>{businessMode!=='shop'&&<button className={tab==='school'?'active':''} onClick={()=>setTab('school')}><Users size={16}/> School Payments &amp; Advances</button>}{businessMode!=='school'&&<button className={tab==='customer-advances'?'active':''} onClick={()=>setTab('customer-advances')}><Users size={16}/> Customer Advances</button>}</div>
+    {tab==='customer-advances'&&(()=>{const customerNames=Array.from(new Set(customers.map(c=>c[1]).filter(Boolean))).sort();const selectedCustomer=advanceCustomer&&customerNames.includes(advanceCustomer)?advanceCustomer:(customerNames[0]||'');return <><div className="filterbar salary-filter"><label>Customer<select value={selectedCustomer} onChange={e=>setAdvanceCustomer(e.target.value)}>{!customerNames.length&&<option value="">No customers added</option>}{customerNames.map(name=><option key={name} value={name}>{name}</option>)}</select></label></div>{selectedCustomer?<CustomerAdvances customer={selectedCustomer}/>:<article className="card"><p style={{margin:0,color:'#64748b'}}>Add a customer in Customers &amp; Schools first to record customer advances.</p></article>}</>;})()}
     {Boolean(navParams?.fromInventory)&&onNavigate&&<div className="stock-sale-selection"><span>Billing selected ready garments</span><button className="outline" onClick={()=>onNavigate('Inventory')}>← Back to Ready Garments</button></div>}
     {tab==='create'&&<div className="stock-sale-selection"><span>Advanced tax invoice</span><button className="outline" onClick={()=>setTab('invoices')}>Back to Bills &amp; Payments</button></div>}
     {tab==='invoices'&&<>{dashboardDates&&<p className="muted">Dashboard bill dates: {displayDate(dashboardDates.from)} – {displayDate(dashboardDates.to)}</p>}

@@ -14,7 +14,7 @@ export function purchaseExpenseNumbers(purchases:MaterialPurchase[]){
   }
   return numbers;
 }
-export type MaterialPurchase={id:string;number:string;date:string;item:string;subcategory:string;unit:string;quantity:number;vendorId:string;vendor:string;rate:number;total:number;bill:string;remarks:string;payments:PurchasePayment[];rateChanges?:{at:string;before:number;after:number;reason:string}[]};
+export type MaterialPurchase={id:string;number:string;date:string;item:string;subcategory:string;unit:string;quantity:number;packUnit?:string;packQuantity?:number;packRate?:number;vendorId:string;vendor:string;rate:number;total:number;bill:string;remarks:string;payments:PurchasePayment[];rateChanges?:{at:string;before:number;after:number;reason:string}[]};
 export function correctPurchaseRate(purchase:MaterialPurchase,rate:number,reason:string){
   if(!Number.isFinite(rate)||rate<=0||Math.abs(rate*100-Math.round(rate*100))>0.000001)throw Error('Enter a positive rate with up to two decimals.');
   if(!reason.trim())throw Error('Enter a reason for this rate correction.');
@@ -31,12 +31,20 @@ export function addPurchase(purchases:MaterialPurchase[],items:MaterialRow[],ven
   const vendor=vendors.find(row=>row[0]===draft.vendorId);
   const material=items.find(row=>materialKey(row[1],row[2])===materialKey(draft.item,draft.subcategory));
   if(!vendor||!material)throw Error('Select a current vendor, material and subcategory.');
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(draft.date)||!amountValid(draft.rate)||draft.rate<=0)throw Error('Enter a date and positive purchase rate with up to two decimals.');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(draft.date))throw Error('Enter a valid purchase date.');
+  const isPackPurchase=!!(draft.packUnit&&draft.packQuantity&&draft.packQuantity>0&&draft.packRate!==undefined);
+  if(isPackPurchase){
+    if(!amountValid(draft.packRate!)||draft.packRate!<=0)throw Error(`Enter a positive purchase rate per ${draft.packUnit} with up to two decimals.`);
+  }else if(!amountValid(draft.rate)||draft.rate<=0){
+    throw Error('Enter a date and positive purchase rate with up to two decimals.');
+  }
   moveMaterialStock(items,draft.item,draft.subcategory,draft.quantity);
   if(draft.quantity<=0)throw Error('Enter a positive purchase quantity.');
   if(draft.bill.trim()&&purchases.some(row=>row.vendorId===draft.vendorId&&row.bill.trim().toLowerCase()===draft.bill.trim().toLowerCase()))throw Error('This vendor bill is already linked to a purchase.');
   const next=purchases.reduce((max,row)=>Math.max(max,Number(/^PUR-(\d+)$/.exec(row.number)?.[1]||0)),0)+1;
-  let purchase:MaterialPurchase={...draft,vendor:vendor[1],unit:material[3],total:Math.round(draft.quantity*draft.rate*100)/100,number:`PUR-${String(next).padStart(6,'0')}`,payments:[]};
+  const total=isPackPurchase?Math.round(draft.packQuantity!*draft.packRate!*100)/100:Math.round(draft.quantity*draft.rate*100)/100;
+  const effectiveRate=isPackPurchase?Math.round((total/draft.quantity)*10000)/10000:draft.rate;
+  let purchase:MaterialPurchase={...draft,rate:effectiveRate,vendor:vendor[1],unit:material[3],total,number:`PUR-${String(next).padStart(6,'0')}`,payments:[]};
   for(const payment of draft.payments)purchase=addPurchasePayment(purchase,payment,purchases,expenses);
   return [purchase,...purchases];
 }
@@ -58,7 +66,10 @@ export function purchaseItems(items:MaterialRow[],purchases:MaterialPurchase[],d
   const totals=new Map<string,number>();
   for(const row of purchases){const key=materialKey(row.item,row.subcategory);totals.set(key,(totals.get(key)||0)+row.quantity);}
   for(const key of totals.keys())if(!items.some(row=>materialKey(row[1],row[2])===key))throw Error('A purchased material cannot be removed.');
-  return items.map(row=>[row[0],row[1],row[2],row[3],String(Number((Number(row[4])+direction*(totals.get(materialKey(row[1],row[2]))||0)).toPrecision(15)))]);
+  return items.map(row=>{
+    const nextQty=String(Number((Number(row[4])+direction*(totals.get(materialKey(row[1],row[2]))||0)).toPrecision(15)));
+    return (row.length>5&&row[5]&&row[6]?[row[0],row[1],row[2],row[3],nextQty,row[5],row[6]]:[row[0],row[1],row[2],row[3],nextQty]) as MaterialRow;
+  });
 }
 export const purchaseReceipts=(purchases:MaterialPurchase[])=>purchases.map(row=>[`PIN-${row.number}`,row.date,row.item,row.subcategory,String(row.quantity),row.vendor,[row.number,row.bill,row.remarks].filter(Boolean).join(' · ')]);
 export const purchaseExpenses=(purchases:MaterialPurchase[])=>{const numbers=purchaseExpenseNumbers(purchases);return purchases.flatMap(row=>row.payments.filter(payment=>!payment.expenseId).map(payment=>[`PEXP-${payment.id}`,row.vendor,currentFinancialYear(new Date(payment.date)),'Material Purchase',`${row.number} · ${row.item} / ${row.subcategory}`,payment.date,String(payment.amount),payment.mode,row.bill||row.number,numbers.get(payment.id)!]));};

@@ -21,7 +21,9 @@ export function projectJobMaterials(stored: string[][], jobs: ProductionJob[]): 
   const deductions = materialDeductions(jobs);
   return normalizeMaterials(stored).map(row => {
     const deduction = deductions.get(materialKey(row[1],row[2])) || 0;
-    return deduction ? [row[0],row[1],row[2],row[3],String(balanceValue(Number(row[4]) - deduction))] : row;
+    if (!deduction) return row;
+    const nextQty = String(balanceValue(Number(row[4]) - deduction));
+    return (row.length > 5 && row[5] && row[6] ? [row[0],row[1],row[2],row[3],nextQty,row[5],row[6]] : [row[0],row[1],row[2],row[3],nextQty]) as MaterialRow;
   });
 }
 
@@ -33,7 +35,9 @@ export function storeJobMaterials(next: string[][], jobs: ProductionJob[]): Mate
     const quantity = Number(row[4]);
     if (!Number.isFinite(quantity) || quantity < 0) throw Error('Material stock cannot be negative.');
     const deduction = deductions.get(materialKey(row[1],row[2])) || 0;
-    return deduction ? [row[0],row[1],row[2],row[3],String(balanceValue(quantity + deduction))] : row;
+    if (!deduction) return row;
+    const nextQty = String(balanceValue(quantity + deduction));
+    return (row.length > 5 && row[5] && row[6] ? [row[0],row[1],row[2],row[3],nextQty,row[5],row[6]] : [row[0],row[1],row[2],row[3],nextQty]) as MaterialRow;
   });
 }
 

@@ -1,29 +1,36 @@
 import { QuickSales } from '../../shared/CommerceViews';
 import { useCommerce } from '../../shared/CommerceContext';
 import type { School } from '../../shared/types';
-﻿import { useState } from 'react';
-import { Eye, MessageSquare, Pencil, Plus, Printer, Save, Trash2, Truck } from 'lucide-react';
+import { useState } from 'react';
+import { createPortal } from 'react-dom';
+import { AlertTriangle, Eye, MessageSquare, Pencil, Plus, Printer, Save, Trash2, Truck } from 'lucide-react';
 import type { CompanySettings } from '../settings/SettingsPage';
 import type { DeliveryChallan } from '../../shared/types';
 import { CompanyPrintHeader, PrintPreview, Stats, Table } from '../../shared/ui';
+import { displayDate } from '../../shared/dateDisplay';
 import { useStoredState } from '../../shared/utils';
 import { sendSmsViaGateway, formatStockOutSms, type SmsLanguage } from '../../shared/sms';
 import { SmsComposerModal, type SmsDraft } from '../../shared/SmsComposerModal';
 
 const today=()=>new Date().toISOString().slice(0,10);
-const emptyChallan=(customers:string[][]):DeliveryChallan=>{const first=customers.find(c=>(c[5]||'Active')==='Active')||customers[0];return {challanNo:'',date:today(),customer:first?.[1]||'',phone:first?.[3]||'',address:first?.[4]||'',gst:'',vehicle:'',driver:'',deliveryMode:'By vehicle',product:'',qty:0,unit:'PCS',remarks:'',status:'Ready'}};
+const nextChallanNo=(challans:DeliveryChallan[])=>{
+  const highest=challans.reduce((max,c)=>{const m=/^DC-(\d+)$/i.exec(c.challanNo||'');return m?Math.max(max,Number(m[1])):max;},0);
+  return `DC-${String(highest+1).padStart(6,'0')}`;
+};
+const emptyChallan=(customers:string[][],challans:DeliveryChallan[]=[]):DeliveryChallan=>{const first=customers.find(c=>(c[5]||'Active')==='Active')||customers[0];return {challanNo:nextChallanNo(challans),date:today(),customer:first?.[1]||'',phone:first?.[3]||'',address:first?.[4]||'',gst:'',vehicle:'',driver:'',deliveryMode:'By vehicle',product:'',qty:0,unit:'PCS',remarks:'',status:'Ready'}};
 
 function ChallanDocument({challan,company}:{challan:DeliveryChallan;company:CompanySettings}){
-  return <div className="tax-doc"><CompanyPrintHeader company={company}/><h1>DELIVERY CHALLAN</h1><div className="doc-meta"><div><b>Challan Number</b><span>{challan.challanNo}</span></div><div><b>Date</b><span>{challan.date}</span></div><div><b>Status</b><span>{challan.status}</span></div><div><b>Delivery Mode</b><span>{challan.deliveryMode}</span></div></div><div className="doc-parties single"><div><h3>Delivery details</h3><p><b>Customer:</b> {challan.customer}</p><p><b>Phone:</b> {challan.phone}</p><p><b>Address:</b> {challan.address}</p><p><b>GSTIN:</b> {challan.gst}</p><p><b>Vehicle:</b> {challan.vehicle||'-'}</p><p><b>Driver:</b> {challan.driver||'-'}</p></div></div><table className="doc-table"><thead><tr><th>Product</th><th>Quantity</th><th>Unit</th><th>Remarks</th></tr></thead><tbody><tr><td>{challan.product}</td><td>{challan.qty}</td><td>{challan.unit}</td><td>{challan.remarks||'-'}</td></tr></tbody></table><div className="doc-footer"><div><b>Receiver acknowledgement</b><p>Name, signature and date</p></div><div><h3>For, {company.name}</h3><span>Authorized Signatory</span></div></div></div>;
+  return <div className="tax-doc"><CompanyPrintHeader company={company}/><h1>DELIVERY CHALLAN</h1><div className="doc-meta"><div><b>Challan Number</b><span>{challan.challanNo||'-'}</span></div><div><b>Date</b><span>{displayDate(challan.date)}</span></div><div><b>Status</b><span>{challan.status}</span></div><div><b>Delivery Mode</b><span>{challan.deliveryMode}</span></div></div><div className="doc-parties single"><div><h3>Delivery details</h3><p><b>Customer:</b> {challan.customer}</p><p><b>Phone:</b> {challan.phone}</p><p><b>Address:</b> {challan.address}</p><p><b>GSTIN:</b> {challan.gst}</p><p><b>Vehicle:</b> {challan.vehicle||'-'}</p><p><b>Driver:</b> {challan.driver||'-'}</p></div></div><table className="doc-table"><thead><tr><th>Product</th><th>Quantity</th><th>Unit</th><th>Remarks</th></tr></thead><tbody><tr><td>{challan.product||'-'}</td><td>{challan.qty}</td><td>{challan.unit}</td><td>{challan.remarks||'-'}</td></tr></tbody></table><div className="doc-footer"><div><b>Receiver acknowledgement</b><p>Name, signature and date</p></div><div><h3>For, {company.name}</h3><span>Authorized Signatory</span></div></div></div>;
 }
 
 export function DeliveryPage({company,customers,schools=[],onNavigate}:{company:CompanySettings;customers:string[][];schools?:School[];onNavigate?:(page:string,params?:Record<string,unknown>)=>void}){
   const commerce=useCommerce();
   const [tab,setTab]=useState<'dispatch'|'challans'|'create'>(commerce?'dispatch':'challans');
   const [challans,setChallans]=useStoredState<DeliveryChallan[]>('garment-delivery-challans',[]);
-  const [form,setForm]=useState<DeliveryChallan>(()=>emptyChallan(customers));
+  const [form,setForm]=useState<DeliveryChallan>(()=>emptyChallan(customers,challans));
   const [originalNo,setOriginalNo]=useState<string|null>(null);
   const [preview,setPreview]=useState<DeliveryChallan|null>(null);
+  const [confirmDeleteChallan,setConfirmDeleteChallan]=useState<DeliveryChallan|null>(null);
   const [message,setMessage]=useState('');
   const [smsLang,setSmsLang]=useState<SmsLanguage>('english');
   const [smsDraft,setSmsDraft]=useState<(SmsDraft&{referenceId:string})|null>(null);
@@ -62,8 +69,9 @@ export function DeliveryPage({company,customers,schools=[],onNavigate}:{company:
     if(!number||!form.customer.trim()||!form.product.trim()||form.qty<=0){setMessage('Challan number, customer, product and quantity are required.');return}
     if(challans.some(challan=>challan.challanNo===number&&challan.challanNo!==originalNo)){setMessage('Challan number already exists.');return}
     const saved={...form,challanNo:number};
-    setChallans(current=>[saved,...current.filter(challan=>challan.challanNo!==originalNo&&challan.challanNo!==number)]);
-    setForm(emptyChallan(customers));
+    const nextList=[saved,...challans.filter(challan=>challan.challanNo!==originalNo&&challan.challanNo!==number)];
+    setChallans(nextList);
+    setForm(emptyChallan(customers,nextList));
     setOriginalNo(null);
     setMessage(`Delivery challan ${number} saved.`);
     if(saved.phone){
@@ -73,14 +81,15 @@ export function DeliveryPage({company,customers,schools=[],onNavigate}:{company:
   };
 
   const editChallan=(challan:DeliveryChallan)=>{setForm(challan);setOriginalNo(challan.challanNo);setTab('create')};
-  const deleteChallan=(challan:DeliveryChallan)=>{if(window.confirm(`Delete challan ${challan.challanNo}?`))setChallans(current=>current.filter(item=>item.challanNo!==challan.challanNo))};
+  const deleteChallan=(challan:DeliveryChallan)=>setConfirmDeleteChallan(challan);
+  const confirmDeleteChallanFn=()=>{if(!confirmDeleteChallan)return;setChallans(current=>current.filter(item=>item.challanNo!==confirmDeleteChallan.challanNo));setMessage(`Delivery challan ${confirmDeleteChallan.challanNo} deleted.`);setConfirmDeleteChallan(null);};
   const rows=challans.map(challan=>[challan.challanNo,challan.date,challan.customer,challan.product,`${challan.qty} ${challan.unit}`,challan.vehicle||'-',challan.status]);
 
   return <section className="content delivery-page">
     {message&&<div className="toast"><span className="toast-dot"/>{message}</div>}
     <div className="measurement-tabs wage-tabs">{commerce&&<button className={tab==='dispatch'?'active':''} onClick={()=>setTab('dispatch')}>Dispatch Bills</button>}
       <button className={tab==='challans'?'active':''} onClick={()=>setTab('challans')}><Truck size={16}/><span>Manual Challans<small>{challans.length} records</small></span></button>
-      <button className={tab==='create'?'active':''} onClick={()=>{setForm(emptyChallan(customers));setOriginalNo(null);setTab('create')}}><Plus size={16}/><span>Create Challan<small>complete dispatch details</small></span></button>
+      <button className={tab==='create'?'active':''} onClick={()=>{setForm(emptyChallan(customers,challans));setOriginalNo(null);setTab('create')}}><Plus size={16}/><span>Create Challan<small>complete dispatch details</small></span></button>
     </div>
     {commerce&&tab!=='dispatch'&&<p className="commerce-note">Manual challans are delivery paperwork only. Use Dispatch Bills for stock-linked delivery; a manual challan does not create an invoice or deduct stock.</p>}
     {tab==='dispatch'&&commerce&&<QuickSales company={company} schools={schools} customers={customers} deliveryOnly onExistingInvoice={()=>onNavigate?.('Billing & Payments',{tab:'quick'})}/>}{tab==='challans'&&<>
@@ -135,5 +144,6 @@ export function DeliveryPage({company,customers,schools=[],onNavigate}:{company:
     </article>}
     {preview&&<PrintPreview doc={<ChallanDocument challan={preview} company={company}/>} onClose={()=>setPreview(null)} extra={<><button className="primary" style={{background:'#0b3f37',color:'#fff',display:'inline-flex',alignItems:'center',gap:6}} onClick={()=>reviewChallanSms(preview,smsLang)}><MessageSquare size={14}/> Send SMS Alert</button>{challans.some(item=>item.challanNo===preview.challanNo)?<button className="outline" onClick={()=>editChallan(preview)}><Pencil size={14}/> Edit</button>:undefined}</>}/>} 
     {smsDraft&&<SmsComposerModal draft={smsDraft} setDraft={draft=>setSmsDraft({...smsDraft,...draft})} onClose={()=>setSmsDraft(null)} onSend={confirmChallanSms} sending={smsSending} language={smsLang} onLanguageChange={lang=>{setSmsLang(lang);const c=challans.find(c=>c.challanNo===smsDraft.referenceId)||preview;if(c)reviewChallanSms(c,lang);}}/>}
+    {confirmDeleteChallan&&createPortal(<div className="salary-modal-overlay" style={{zIndex:19000}}><div className="salary-modal confirm-dialog" role="dialog" aria-modal="true" aria-label="Delete delivery challan" onClick={e=>e.stopPropagation()}><div className="confirm-icon"><AlertTriangle size={22}/></div><h3>Delete delivery challan?</h3><p>This will permanently remove challan <strong>{confirmDeleteChallan.challanNo}</strong> for <strong>{confirmDeleteChallan.customer}</strong>.</p><div className="salary-modal-actions"><button type="button" className="outline" onClick={()=>setConfirmDeleteChallan(null)}>Cancel</button><button type="button" className="danger-btn" onClick={confirmDeleteChallanFn}><Trash2 size={14}/> Yes, delete challan</button></div></div></div>,document.body)}
   </section>;
 }

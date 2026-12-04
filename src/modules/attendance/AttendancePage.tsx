@@ -58,9 +58,22 @@ export function AttendancePage({ employees, attendance, setAttendance, company }
     const sel = String(dailyStaffFilter).trim();
     return activeEmployees.filter(e => String(e.id).trim() === sel || e.name === sel);
   }, [activeEmployees, dailyStaffFilter]);
-  const dailyPageCount=Math.max(1,Math.ceil(filteredDailyEmployees.length/dailyPageSize));
+  const [dailySort, setDailySort] = useState<{ key: 'id' | 'name' | 'mobile' | 'status'; dir: 1 | -1 } | null>(null);
+  const toggleDailySort = (key: 'id' | 'name' | 'mobile' | 'status') => {
+    setDailySort(cur => ({ key, dir: cur?.key === key && cur.dir === 1 ? -1 : 1 }));
+    setDailyPage(1);
+  };
+  const sortedDailyEmployees = useMemo(() => {
+    if (!dailySort) return filteredDailyEmployees;
+    return [...filteredDailyEmployees].sort((a, b) => {
+      const av = dailySort.key === 'status' ? (dailyDraft[a.id]?.status || '') : String(a[dailySort.key] || '');
+      const bv = dailySort.key === 'status' ? (dailyDraft[b.id]?.status || '') : String(b[dailySort.key] || '');
+      return dailySort.dir * av.localeCompare(bv, undefined, { numeric: true, sensitivity: 'base' });
+    });
+  }, [filteredDailyEmployees, dailySort, dailyDraft]);
+  const dailyPageCount=Math.max(1,Math.ceil(sortedDailyEmployees.length/dailyPageSize));
   const safeDailyPage=Math.min(dailyPage,dailyPageCount);
-  const pagedDailyEmployees=filteredDailyEmployees.slice((safeDailyPage-1)*dailyPageSize,safeDailyPage*dailyPageSize);
+  const pagedDailyEmployees=sortedDailyEmployees.slice((safeDailyPage-1)*dailyPageSize,safeDailyPage*dailyPageSize);
   useEffect(()=>{setDailyPage(1);},[dailyStaffFilter,markDate,dailyPageSize]);
   useEffect(()=>{setDailyPage(page=>Math.min(page,dailyPageCount));},[dailyPageCount]);
 
@@ -347,19 +360,16 @@ export function AttendancePage({ employees, attendance, setAttendance, company }
 
   return (
     <section className="content wage-workspace">
-      {/* Navigation Tabs */}
-      <div className="measurement-tabs wage-tabs">
-        <button className={tab === 'mark' ? 'active' : ''} onClick={() => setTab('mark')}>
-          <CalendarCheck size={16} />
-          <span>Daily Marking<small>Mark present/absent per day</small></span>
+      {/* Navigation Submenu Tabs */}
+      <div className="inventory-line-tabs work-entry-tabs" role="tablist" aria-label="Attendance views">
+        <button type="button" role="tab" aria-selected={tab === 'mark'} className={tab === 'mark' ? 'active' : ''} onClick={() => setTab('mark')}>
+          Daily Marking
         </button>
-        <button className={tab === 'register' ? 'active' : ''} onClick={() => setTab('register')}>
-          <Calendar size={16} />
-          <span>Monthly Register<small>31-day matrix view</small></span>
+        <button type="button" role="tab" aria-selected={tab === 'register'} className={tab === 'register' ? 'active' : ''} onClick={() => setTab('register')}>
+          Monthly Register
         </button>
-        <button className={tab === 'reports' ? 'active' : ''} onClick={() => setTab('reports')}>
-          <FileText size={16} />
-          <span>Reports & Print<small>Staff attendance summary</small></span>
+        <button type="button" role="tab" aria-selected={tab === 'reports'} className={tab === 'reports' ? 'active' : ''} onClick={() => setTab('reports')}>
+          Reports &amp; Print
         </button>
       </div>
 
@@ -417,19 +427,13 @@ export function AttendancePage({ employees, attendance, setAttendance, company }
           </div>
 
           <article className="card jobs module-table">
-            <div className="cardhead">
-              <div>
-                <h2>Daily Staff Attendance Marking</h2>
-                <p>Mark attendance for {filteredDailyEmployees.length} staff member{filteredDailyEmployees.length === 1 ? '' : 's'} on <strong>{markDate}</strong> {isSunday ? '(Sunday)' : ''}</p>
-              </div>
-            </div>
             <table>
               <thead>
                 <tr>
-                  <th>EMPLOYEE ID</th>
-                  <th>STAFF NAME</th>
-                  <th>MOBILE</th>
-                  <th>ATTENDANCE STATUS</th>
+                  <th><button type="button" className="table-sort-button" onClick={() => toggleDailySort('id')}>EMPLOYEE ID<span aria-hidden="true">{dailySort?.key === 'id' ? (dailySort.dir === 1 ? ' ↑' : ' ↓') : ' ↕'}</span></button></th>
+                  <th><button type="button" className="table-sort-button" onClick={() => toggleDailySort('name')}>STAFF NAME<span aria-hidden="true">{dailySort?.key === 'name' ? (dailySort.dir === 1 ? ' ↑' : ' ↓') : ' ↕'}</span></button></th>
+                  <th><button type="button" className="table-sort-button" onClick={() => toggleDailySort('mobile')}>MOBILE<span aria-hidden="true">{dailySort?.key === 'mobile' ? (dailySort.dir === 1 ? ' ↑' : ' ↓') : ' ↕'}</span></button></th>
+                  <th><button type="button" className="table-sort-button" onClick={() => toggleDailySort('status')}>ATTENDANCE STATUS<span aria-hidden="true">{dailySort?.key === 'status' ? (dailySort.dir === 1 ? ' ↑' : ' ↓') : ' ↕'}</span></button></th>
                   <th>REMARKS / NOTES</th>
                 </tr>
               </thead>

@@ -7,7 +7,7 @@ import { GeneralProduction } from './shared/GeneralProduction';
 import { CommerceProvider } from './shared/CommerceContext';
 import type { BusinessMode } from './shared/commerce';
 import { useEffect, useMemo, useState } from 'react';
-import { LayoutDashboard, Users, Scissors, ClipboardList, CalendarCheck, Boxes, ReceiptText, WalletCards, Truck, BarChart3, Settings, UserCog, ListChecks, Calculator, LogOut, MessageSquare, Network, Menu, X } from 'lucide-react';
+import { LayoutDashboard, Users, Scissors, ClipboardList, Boxes, ReceiptText, WalletCards, Truck, BarChart3, Settings, UserCog, ListChecks, Calculator, LogOut, MessageSquare, Network, Menu, X } from 'lucide-react';
 import { StaffManagement } from './modules/staff/StaffManagement';
 import { SettingsPage, type CompanySettings, type ModuleSettings } from './modules/settings/SettingsPage';
 import { DashboardPage } from './modules/dashboard/DashboardPage';
@@ -29,7 +29,24 @@ import { Placeholder } from './shared/ui';
 import { useStoredState } from './shared/utils';
 import { GarmentTypesProvider } from './shared/GarmentTypes';
 
-const nav = [['Dashboard',LayoutDashboard],['School Orders',Network],['SMS Gateway',MessageSquare],['Customers & Schools',Users],['Measurements',ClipboardList],['Production',Scissors],['Inventory',Boxes],['Billing & Payments',ReceiptText],['Expenses',WalletCards],['Delivery',Truck],['Work Calculation / Salary',Calculator],['Attendance',CalendarCheck],['Work Assignment',ListChecks],['Staff Management',UserCog],['Reports',BarChart3],['Master',Settings],['Settings',Settings]] as const;
+const nav = [
+  ['Dashboard',LayoutDashboard],
+  ['Customers & Schools',Users],
+  ['School Orders',Network],
+  ['Measurements',ClipboardList],
+  ['Production',Scissors],
+  ['Inventory',Boxes],
+  ['Billing & Payments',ReceiptText],
+  ['Delivery',Truck],
+  ['Expenses',WalletCards],
+  ['Work Calculation / Salary',Calculator],
+  ['Reports',BarChart3],
+  ['Staff Management',UserCog],
+  ['Master',Settings],
+  ['Work Assignment',ListChecks],
+  ['SMS Gateway',MessageSquare],
+  ['Settings',Settings],
+] as const;
 const moduleLabels=nav.map(([label])=>label);
 
 type AppProps = {
@@ -44,7 +61,7 @@ export function App(props:AppProps){
 function AppWorkspace({ currentUser, onLogout }: AppProps) {
   const isOwner=ownerRole(currentUser?.role);
   const [userModules,setUserModules]=useState<string[]>(currentUser?.modules||[]);
-  const allowed=(module:string)=>isOwner||userModules.includes(module);
+  const allowed=(module:string)=>isOwner||userModules.includes(module)||(module==='Staff Management'&&userModules.includes('Attendance'));
   useEffect(()=>{
     if(isOwner)return;
     let active=true;
@@ -55,18 +72,22 @@ function AppWorkspace({ currentUser, onLogout }: AppProps) {
   },[isOwner,onLogout]);
   const [page, setPage] = useState('Dashboard');
   const [staffTab, setStaffTab] = useState<'list' | 'add'>('list');
+  const [staffSubPage, setStaffSubPage] = useState<'staff' | 'attendance'>('staff');
   const [navParams, setNavParams] = useState<Record<string, unknown> | null>(null);
   const [customerResetKey, setCustomerResetKey] = useState(0);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const handleNavigate = (targetPage: string, params?: Record<string, unknown>) => {
-    if(!allowed(targetPage))return;
+    const resolvedPage = targetPage === 'Attendance' ? 'Staff Management' : targetPage;
+    if(!allowed(resolvedPage))return;
     if (params) setNavParams(params); else setNavParams(null);
-    if (targetPage === 'Production' && params?.tab==='schools') setProductionView('school');
-    if (targetPage === 'Production' && params?.tab==='general') setProductionView('general');
-    if (targetPage === 'Production' && params?.tab==='jobs') setProductionView('jobs');
-    if (targetPage === 'Customers & Schools') setCustomerResetKey(k => k + 1);
-    setPage(targetPage);
+    if (targetPage === 'Attendance') setStaffSubPage('attendance');
+    if (targetPage === 'Staff Management') setStaffSubPage(params?.tab === 'attendance' ? 'attendance' : 'staff');
+    if (resolvedPage === 'Production' && params?.tab==='schools') setProductionView('school');
+    if (resolvedPage === 'Production' && params?.tab==='general') setProductionView('general');
+    if (resolvedPage === 'Production' && params?.tab==='jobs') setProductionView('jobs');
+    if (resolvedPage === 'Customers & Schools') setCustomerResetKey(k => k + 1);
+    setPage(resolvedPage);
     setMobileOpen(false);
   };
 
@@ -88,7 +109,7 @@ function AppWorkspace({ currentUser, onLogout }: AppProps) {
 
   const [businessMode]=useStoredState<BusinessMode>('garment-business-mode','both');
   const [productionView,setProductionView]=useState<'general'|'school'|'jobs'>('school');
-  useEffect(()=>{if(navParams?.tab==='general')setProductionView('general');else if(navParams?.tab==='jobs')setProductionView('jobs');else if(businessMode==='shop')setProductionView('general');else if(navParams?.openSchool)setProductionView('school');},[businessMode,navParams]);
+  useEffect(()=>{if(navParams?.tab==='general'&&businessMode!=='school')setProductionView('general');else if(navParams?.tab==='jobs')setProductionView('jobs');else if(businessMode==='shop')setProductionView('general');else if(businessMode==='school'||navParams?.openSchool)setProductionView('school');},[businessMode,navParams]);
   const visibleNav = useMemo(() => nav.filter(([label]) => allowed(label)&&(label === 'Dashboard' || label === 'Settings' || (moduleSettings[label] !== false && (businessMode!=='shop'||label!=='School Orders')))), [moduleSettings,businessMode,isOwner,userModules]);
 
   useEffect(() => {
@@ -131,20 +152,21 @@ function AppWorkspace({ currentUser, onLogout }: AppProps) {
 
         <nav style={{ flex: 1, overflowY: 'auto', paddingRight: 4 }}>
           {visibleNav.map(([label, Icon]) => (
-            <button
-              className={page === label ? 'active' : ''}
-              onClick={() => {
-                setNavParams(null);
-                setPage(label);
-                setMobileOpen(false);
-                if (label === 'Staff Management') setStaffTab('list');
-                if (label === 'Customers & Schools') setCustomerResetKey(k => k + 1);
-              }}
-              key={label}
-            >
-              <Icon size={18} />
-              <span>{label==='Billing & Payments'?'Sales & Billing':label==='Customers & Schools'&&businessMode==='shop'?'Customers':label==='Measurements'&&businessMode==='shop'?'Orders & Measurements':label}</span>
-            </button>
+            <div key={label} className="nav-group">
+              <button
+                className={page === label ? 'active' : ''}
+                onClick={() => {
+                  setNavParams(null);
+                  setPage(label);
+                  setMobileOpen(false);
+                  if (label === 'Staff Management') { setStaffTab('list'); setStaffSubPage('staff'); }
+                  if (label === 'Customers & Schools') setCustomerResetKey(k => k + 1);
+                }}
+              >
+                <Icon size={18} />
+                <span>{label==='Billing & Payments'?'Sales & Billing':label==='Staff Management'?'Staff & Attendance':label==='Work Calculation / Salary'?'Work Calc/Salary':label==='Customers & Schools'&&businessMode==='shop'?'Customers':label==='Customers & Schools'&&businessMode==='school'?'Schools':label==='Measurements'&&businessMode==='shop'?'Orders & Measurements':label}</span>
+              </button>
+            </div>
           ))}
         </nav>
 
@@ -165,13 +187,20 @@ function AppWorkspace({ currentUser, onLogout }: AppProps) {
           page === 'School Orders' ? <SchoolOrdersPage schools={schools} businessName={companySettings.name} /> :
           page === 'SMS Gateway' ? <GatewaySettingsPage company={companySettings} /> :
           page === 'Customers & Schools' ? <CustomersSchools allowFinancial={allowed('Billing & Payments')} businessMode={businessMode} key={`customers-${customerResetKey}`} company={companySettings} customers={customers} setCustomers={setCustomers} schools={schools} setSchools={setSchools} students={students} garmentPrices={garmentPrices} onNavigate={handleNavigate} navParams={navParams} /> :
-          page === 'Measurements' && businessMode==='shop' ? <GeneralProduction initialCustomer={typeof navParams?.productionCustomer==='string'?navParams.productionCustomer:undefined} customers={customers} onCreateJobs={allowed('Production')?orderId=>handleNavigate('Production',{tab:'jobs',sourceOrderId:orderId}):undefined} onInventory={()=>handleNavigate('Inventory')} /> :
+          page === 'Measurements' && businessMode==='shop' ? <GeneralProduction initialCustomer={typeof navParams?.productionCustomer==='string'?navParams.productionCustomer:undefined} customers={customers} onCreateJobs={allowed('Production')?orderId=>handleNavigate('Production',{tab:'jobs',sourceOrderId:orderId}):undefined} onInventory={()=>handleNavigate('Inventory')} onQuickSale={allowed('Sales & Billing')?customer=>handleNavigate('Billing & Payments',{tab:'quick',...(customer&&customer!=='General Stock'?{customer}:{}) }):undefined} /> :
           page === 'Measurements' ? <Measurements company={companySettings} schools={schools} students={students} setStudents={setStudents} /> :
-          page === 'Production' ? <div className="production-workspace"><div className="content production-workspace-menu" style={{paddingBottom:0}}><div className="measurement-tabs wage-tabs"><button className={productionView==='general'?'active':''} onClick={()=>setProductionView('general')}>General / Customer Production</button>{businessMode!=='shop'&&<button className={productionView==='school'?'active':''} onClick={()=>setProductionView('school')}>School Production</button>}<button className={productionView==='jobs'?'active':''} onClick={()=>setProductionView('jobs')}>Job Cards</button></div></div>{productionView==='jobs'?<JobCards sourceOrderId={typeof navParams?.sourceOrderId==='string'?navParams.sourceOrderId:undefined} onClearOrder={()=>setNavParams({tab:'jobs'})} allowSalaryLink={allowed('Work Calculation / Salary')} schools={schools} customers={customers} employees={employeeRecords} workTypes={workTypes}/>:productionView==='general'?<GeneralProduction initialCustomer={typeof navParams?.productionCustomer==='string'?navParams.productionCustomer:undefined} customers={customers} onCreateJobs={allowed('Production')?orderId=>handleNavigate('Production',{tab:'jobs',sourceOrderId:orderId}):undefined} onInventory={()=>handleNavigate('Inventory')} onQuickSale={allowed('Sales & Billing')?customer=>handleNavigate('Billing & Payments',{tab:'quick',...(customer&&customer!=='General Stock'?{customer}:{}) }):undefined} />:<CustomersSchools productionMode company={companySettings} customers={customers} setCustomers={setCustomers} schools={schools} setSchools={setSchools} students={students} garmentPrices={garmentPrices} onNavigate={handleNavigate} navParams={navParams} />}</div> :
-          page === 'Staff Management' ? <StaffManagement employees={employeeRecords} setEmployees={setEmployeeRecords} workTypes={workTypes} advances={advances} activeTab={staffTab} onTabChange={setStaffTab} /> :
+          page === 'Production' ? <div className="production-workspace"><div className="content production-workspace-menu" style={{paddingBottom:0}}><div className="measurement-tabs wage-tabs">{businessMode!=='school'&&<button className={productionView==='general'?'active':''} onClick={()=>setProductionView('general')}>General / Customer Production</button>}{businessMode!=='shop'&&<button className={productionView==='school'?'active':''} onClick={()=>setProductionView('school')}>School Production</button>}<button className={productionView==='jobs'?'active':''} onClick={()=>setProductionView('jobs')}>Job Cards</button></div></div>{productionView==='jobs'?<JobCards sourceOrderId={typeof navParams?.sourceOrderId==='string'?navParams.sourceOrderId:undefined} initialSchoolLine={navParams?.jobLine as {school:string;reference:string;gender:string;garment:string;size:string;pending:number}|undefined} onClearOrder={()=>setNavParams({tab:'jobs'})} allowSalaryLink={allowed('Work Calculation / Salary')} schools={schools} customers={customers} employees={employeeRecords} workTypes={workTypes}/>:productionView==='general'&&businessMode!=='school'?<GeneralProduction initialCustomer={typeof navParams?.productionCustomer==='string'?navParams.productionCustomer:undefined} customers={customers} onCreateJobs={allowed('Production')?orderId=>handleNavigate('Production',{tab:'jobs',sourceOrderId:orderId}):undefined} onInventory={()=>handleNavigate('Inventory')} onQuickSale={allowed('Sales & Billing')?customer=>handleNavigate('Billing & Payments',{tab:'quick',...(customer&&customer!=='General Stock'?{customer}:{}) }):undefined} />:<CustomersSchools productionMode company={companySettings} customers={customers} setCustomers={setCustomers} schools={schools} setSchools={setSchools} students={students} garmentPrices={garmentPrices} onNavigate={handleNavigate} navParams={navParams} />}</div> :
+          page === 'Staff Management' ? <div className="staff-attendance-workspace">
+            <div className="content production-workspace-menu" style={{paddingBottom:0}}>
+              <div className="measurement-tabs wage-tabs" role="tablist" aria-label="Staff and attendance views">
+                <button type="button" role="tab" aria-selected={staffSubPage==='staff'} className={staffSubPage==='staff'?'active':''} onClick={()=>setStaffSubPage('staff')}>Staff</button>
+                <button type="button" role="tab" aria-selected={staffSubPage==='attendance'} className={staffSubPage==='attendance'?'active':''} onClick={()=>setStaffSubPage('attendance')}>Attendance</button>
+              </div>
+            </div>
+            {staffSubPage==='staff'?<StaffManagement employees={employeeRecords} setEmployees={setEmployeeRecords} workTypes={workTypes} advances={advances} activeTab={staffTab} onTabChange={setStaffTab} />:<AttendancePage employees={employeeRecords} attendance={attendance} setAttendance={setAttendance} company={companySettings} />}
+          </div> :
           page === 'Work Assignment' ? <AssignmentsPage employees={employeeRecords} workTypes={workTypes} customers={customers} assignments={assignments} setAssignments={setAssignments} /> :
           (page === 'Work Calculation / Salary'||page === 'Master') ? <WagePage allowReports={allowed('Reports')} key={page} mastersOnly={page==='Master'} employees={employeeRecords} workTypes={workTypes} setWorkTypes={setWorkTypes} advances={advances} setAdvances={setAdvances} workEntries={workEntries} setWorkEntries={setWorkEntries} workTypeHistory={workTypeHistory} setWorkTypeHistory={setWorkTypeHistory} salaryHistory={salaryHistory} setSalaryHistory={setSalaryHistory} attendance={attendance} company={companySettings} garmentPrices={garmentPrices} setGarmentPrices={setGarmentPrices} /> :
-          page === 'Attendance' ? <AttendancePage employees={employeeRecords} attendance={attendance} setAttendance={setAttendance} company={companySettings} /> :
           page === 'Inventory' ? <InventoryPage company={companySettings} customers={customers} schools={schools} navParams={navParams} onNavigate={handleNavigate} /> :
           page === 'Billing & Payments' ? <BillingPaymentsPage businessMode={businessMode} company={companySettings} customers={customers} schools={schools} students={students} navParams={navParams} onNavigate={handleNavigate} /> :
           page === 'Expenses' ? <ExpensesPage /> :

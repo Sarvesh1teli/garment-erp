@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
-import { AlertTriangle, CheckCircle2, IndianRupee, ListFilter, Plus, Save, Users, Edit, Trash2, X, Search, RotateCcw } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { AlertTriangle, CheckCircle2, IndianRupee, Plus, Save, Users, Edit, Trash2, X, Search, RotateCcw } from 'lucide-react';
 import type { Employee as StaffEmployee, SalaryType } from '../../shared/types';
 
 export type { StaffEmployee };
@@ -29,6 +30,8 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
   const [savedToast, setSavedToast] = useState('');
   
   const [editingEmp, setEditingEmp] = useState<StaffEmployee | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+  const [staffSort, setStaffSort] = useState<{ key: 'id' | 'name' | 'mobile' | 'salaryType' | 'joiningDate' | 'status'; dir: 1 | -1 } | null>(null);
   const [openStaffAction, setOpenStaffAction] = useState<string | null>(null);
   const [dropdownPos, setDropdownPos] = useState<{ top: number; left: number } | null>(null);
 
@@ -57,16 +60,45 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
     return () => document.removeEventListener('click', handler);
   }, [openStaffAction]);
 
-  const [staffForm,setStaffForm]=useState<Omit<StaffEmployee,'id'|'type'>>({
-    name:'',
-    mobile:'',
-    address:'',
-    joiningDate:new Date().toISOString().slice(0,10),
-    status:'Active',
-    salaryType:'Piece Rate',
-    monthlySalary:0,
-    dailyRate:0
+  type StaffRowDraft = {
+    key: string;
+    name: string;
+    mobile: string;
+    address: string;
+    joiningDate: string;
+    status: StaffEmployee['status'];
+    salaryType: SalaryType;
+    monthlySalary: number;
+    dailyRate: number;
+  };
+  const emptyStaffRow = (): StaffRowDraft => ({
+    key: crypto.randomUUID(),
+    name: '',
+    mobile: '',
+    address: '',
+    joiningDate: new Date().toISOString().slice(0, 10),
+    status: 'Active',
+    salaryType: 'Piece Rate',
+    monthlySalary: 0,
+    dailyRate: 0,
   });
+  const [showAddModal, setShowAddModal] = useState(activeTab === 'add');
+  const [staffRows, setStaffRows] = useState<StaffRowDraft[]>(() => [emptyStaffRow()]);
+  const [addError, setAddError] = useState('');
+  const openAddModal = () => {
+    setStaffRows([emptyStaffRow()]);
+    setAddError('');
+    setShowAddModal(true);
+  };
+  const closeAddModal = () => {
+    setShowAddModal(false);
+    setAddError('');
+    onTabChange('list');
+  };
+  const updateStaffRow = (key: string, patch: Partial<StaffRowDraft>) => {
+    setStaffRows(rows => rows.map(row => row.key === key ? { ...row, ...patch } : row));
+    setAddError('');
+  };
 
   const visibleEmployees = useMemo(() => {
     const nQuery = (appliedName || nameFilter).trim().toLowerCase();
@@ -82,8 +114,17 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
     });
   }, [employees, statusFilter, appliedName, nameFilter, appliedKeyword, keywordFilter]);
 
-  const totalPages=Math.max(1,Math.ceil(visibleEmployees.length/pageSize));
-  const pageEmployees=useMemo(()=>visibleEmployees.slice((page-1)*pageSize,page*pageSize),[visibleEmployees,page,pageSize]);
+  const sortedEmployees = useMemo(() => {
+    if (!staffSort) return visibleEmployees;
+    return [...visibleEmployees].sort((a, b) => {
+      const av = staffSort.key === 'salaryType' ? (a.salaryType || 'Piece Rate') : String(a[staffSort.key] || '');
+      const bv = staffSort.key === 'salaryType' ? (b.salaryType || 'Piece Rate') : String(b[staffSort.key] || '');
+      return staffSort.dir * av.localeCompare(bv, undefined, { numeric: true, sensitivity: 'base' });
+    });
+  }, [visibleEmployees, staffSort]);
+
+  const totalPages=Math.max(1,Math.ceil(sortedEmployees.length/pageSize));
+  const pageEmployees=useMemo(()=>sortedEmployees.slice((page-1)*pageSize,page*pageSize),[sortedEmployees,page,pageSize]);
   const active=employees.filter(e=>e.status==='Active').length;
   useEffect(()=>setPage(1),[appliedName,appliedKeyword,nameFilter,keywordFilter,statusFilter,pageSize]);
   useEffect(()=>{if(page>totalPages)setPage(totalPages)},[page,totalPages]);
@@ -104,62 +145,52 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
   };
 
   const deleteStaff = (id: string, name: string) => {
-    if (window.confirm(`Are you sure you want to delete staff "${name}" (${id})?`)) {
-      setEmployees(prev => prev.filter(e => e.id !== id));
-      setSavedToast(`Deleted staff record for ${name}`);
-      window.setTimeout(() => setSavedToast(''), 3500);
-    }
+    setDeleteTarget({ id, name });
+  };
+  const confirmDeleteStaff = () => {
+    if (!deleteTarget) return;
+    setEmployees(prev => prev.filter(e => e.id !== deleteTarget.id));
+    setSavedToast(`Deleted staff record for ${deleteTarget.name}`);
+    window.setTimeout(() => setSavedToast(''), 3500);
+    setDeleteTarget(null);
   };
 
-  const addStaff=()=>{
-    if(!staffForm.name.trim())return;
-    const newEmp:StaffEmployee={
-      id:`EMP-${String(employees.length+1).padStart(3,'0')}`,
-      type:'Staff',
-      ...staffForm,
-      name:staffForm.name.trim()
-    };
-    setEmployees(current=>[newEmp,...current]);
-    setStaffForm({
-      name:'',
-      mobile:'',
-      address:'',
-      joiningDate:new Date().toISOString().slice(0,10),
-      status:'Active',
-      salaryType:'Piece Rate',
-      monthlySalary:0,
-      dailyRate:0
-    });
-    setSavedToast(`✓ Created staff record for ${newEmp.id} ${newEmp.name}`);
-    window.setTimeout(()=>setSavedToast(''),3500);
-    onTabChange('list');
+  const saveStaffRows = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (staffRows.some(row => !row.name.trim())) {
+      setAddError('Enter a staff name for every row.');
+      return;
+    }
+    const maxId = employees.reduce((max, emp) => {
+      const m = emp.id.match(/EMP-(\d+)$/);
+      return m ? Math.max(max, Number(m[1])) : max;
+    }, 0);
+    const created: StaffEmployee[] = staffRows.map((row, idx) => ({
+      id: `EMP-${String(maxId + idx + 1).padStart(3, '0')}`,
+      type: 'Staff',
+      name: row.name.trim(),
+      mobile: row.mobile.trim(),
+      address: row.address.trim(),
+      joiningDate: row.joiningDate,
+      status: row.status,
+      salaryType: row.salaryType,
+      monthlySalary: row.salaryType === 'Fixed Monthly' ? Number(row.monthlySalary || 0) : 0,
+      dailyRate: row.salaryType === 'Daily Wage' ? Number(row.dailyRate || 0) : 0,
+    }));
+    setEmployees(current => [...created.reverse(), ...current]);
+    setSavedToast(
+      created.length === 1
+        ? `✓ Created staff record for ${created[0].id} ${created[0].name}`
+        : `✓ Created ${created.length} staff records`
+    );
+    window.setTimeout(() => setSavedToast(''), 3500);
+    closeAddModal();
   };
 
   return <section className="content">
-    <div className="measurement-tabs staff-tabs">
-      <button className={activeTab==='list'?'active':''} onClick={()=>onTabChange('list')}><ListFilter size={16}/><span>Staff List<small>{employees.length} records</small></span></button>
-      <button className={activeTab==='add'?'active':''} onClick={()=>onTabChange('add')}><Plus size={16}/><span>Add Staff<small>Create record</small></span></button>
-    </div>
-    
     {savedToast&&<div className="salary-success" style={{marginBottom:'16px'}}><CheckCircle2 size={16}/> {savedToast}</div>}
-    
-    {activeTab==='add'&&<article className="card staff-form">
-      <div className="cardhead"><div><h2>Add staff</h2><p>Create a staff record with salary structure options (Piece Rate, Fixed Monthly, or Daily Wage).</p></div><button className="outline" onClick={()=>onTabChange('list')}>Back to list</button></div>
-      <div className="advance-form staff-entry-form">
-        <label>Staff name<input value={staffForm.name} onChange={e=>setStaffForm({...staffForm,name:e.target.value})} placeholder="Enter staff name"/></label>
-        <label>Mobile number<input value={staffForm.mobile} onChange={e=>setStaffForm({...staffForm,mobile:e.target.value})} placeholder="Optional"/></label>
-        <label>Salary Type<select value={staffForm.salaryType||'Piece Rate'} onChange={e=>setStaffForm({...staffForm,salaryType:e.target.value as SalaryType})}><option value="Piece Rate">Piece Rate (Work Entry)</option><option value="Fixed Monthly">Fixed Monthly Salary</option><option value="Daily Wage">Daily Wage (Per Day)</option></select></label>
-        {staffForm.salaryType==='Fixed Monthly'&&<label>Monthly Salary (Rs.)<input type="number" min="0" value={staffForm.monthlySalary||0} onChange={e=>setStaffForm({...staffForm,monthlySalary:Number(e.target.value)})} placeholder="e.g. 15000"/></label>}
-        {staffForm.salaryType==='Daily Wage'&&<label>Daily Rate (Rs.)<input type="number" min="0" value={staffForm.dailyRate||0} onChange={e=>setStaffForm({...staffForm,dailyRate:Number(e.target.value)})} placeholder="e.g. 600"/></label>}
-        <label>Joining date<input type="date" value={staffForm.joiningDate} onChange={e=>setStaffForm({...staffForm,joiningDate:e.target.value})}/></label>
-        <label>Status<select value={staffForm.status} onChange={e=>setStaffForm({...staffForm,status:e.target.value as StaffEmployee['status']})}><option>Active</option><option>Inactive</option><option>Left</option></select></label>
-        <label className="wide">Address<input value={staffForm.address} onChange={e=>setStaffForm({...staffForm,address:e.target.value})} placeholder="Optional"/></label>
-        <button className="primary" onClick={addStaff}><Plus size={16}/> Save staff</button>
-      </div>
-    </article>}
 
-    {activeTab==='list'&&<>
-      <div className="filterbar labour-filter" style={{ flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end' }}>
+    <div className="filterbar labour-filter" style={{ flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end' }}>
         <label>
           Staff Name
           <input
@@ -187,23 +218,35 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
             <option value="Left">Left</option>
           </select>
         </label>
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', flex: 1 }}>
           <button type="button" className="primary" onClick={handleSearch} style={{ margin: 0, whiteSpace: 'nowrap' }} title="Search staff records">
             <Search size={15} /> Search
           </button>
           <button type="button" className="outline" onClick={handleClear} style={{ margin: 0, whiteSpace: 'nowrap' }} title="Clear all filters">
             <RotateCcw size={14} /> Clear
           </button>
+          <button type="button" className="primary" onClick={openAddModal} style={{ margin: 0, whiteSpace: 'nowrap', marginLeft: 'auto' }} title="Add new staff">
+            <Plus size={16} /> Add Staff
+          </button>
         </div>
       </div>
       
       <div className="metrics"><Metric title="Total Staff" value={String(employees.length)} note={`${active} active`} icon={<Users/>} tone="blue"/><Metric title="Active Staff" value={String(active)} note="available for entries" icon={<Users/>} tone="purple"/><Metric title="Inactive / Left" value={String(employees.filter(e=>e.status!=='Active').length)} note="not shown as active" icon={<AlertTriangle/>} tone="orange"/><Metric title="Pending Advances" value={money(advances.reduce((a,b)=>a+b.amount,0))} note="before recoveries" icon={<IndianRupee/>} tone="green"/></div>
       
-      <article className="card jobs module-table">
+      <article className="card jobs module-table staff-master-table">
         <div className="cardhead"><div><h2>Staff master</h2><p>Configure salary type (Piece Rate, Fixed Monthly, Daily Wage) and click Edit or Save to update staff records.</p></div></div>
         <table>
           <thead>
-            <tr><th>EMPLOYEE ID</th><th>STAFF</th><th>MOBILE</th><th>SALARY TYPE</th><th>RATE / SALARY</th><th>JOINING DATE</th><th>STATUS</th><th>ACTIONS</th></tr>
+            <tr>
+              {([['EMPLOYEE ID', 'id'], ['STAFF', 'name'], ['MOBILE', 'mobile'], ['SALARY TYPE', 'salaryType']] as const).map(([label, key]) => (
+                <th key={label}><button type="button" className="table-sort-button" onClick={() => { setStaffSort(cur => ({ key, dir: cur?.key === key && cur.dir === 1 ? -1 : 1 })); setPage(1); }}>{label}<span aria-hidden="true">{staffSort?.key === key ? (staffSort.dir === 1 ? ' ↑' : ' ↓') : ' ↕'}</span></button></th>
+              ))}
+              <th>RATE / SALARY</th>
+              {([['JOINING DATE', 'joiningDate'], ['STATUS', 'status']] as const).map(([label, key]) => (
+                <th key={label}><button type="button" className="table-sort-button" onClick={() => { setStaffSort(cur => ({ key, dir: cur?.key === key && cur.dir === 1 ? -1 : 1 })); setPage(1); }}>{label}<span aria-hidden="true">{staffSort?.key === key ? (staffSort.dir === 1 ? ' ↑' : ' ↓') : ' ↕'}</span></button></th>
+              ))}
+              <th>ACTIONS</th>
+            </tr>
           </thead>
           <tbody>
             {pageEmployees.map(e=>{
@@ -277,8 +320,91 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
         </div>
       </article>
 
-      <article className="card jobs module-table"><div className="cardhead"><div><h2>Work type master</h2><p>Set rates in Work Calculation / Salary. Saved rates stay active until changed.</p></div></div><table><thead><tr><th>WORK TYPE</th><th>RATE</th><th>UNIT</th><th>STATUS</th></tr></thead><tbody>{workTypes.map(w=><tr key={w.id}><td><strong>{w.name}</strong></td><td>{money(w.rate)}</td><td>{w.unit}</td><td><span className={'status '+w.status.toLowerCase()}>{w.status}</span></td></tr>)}</tbody></table></article>
-    </>}
+      <article className="card jobs module-table staff-master-table"><div className="cardhead"><div><h2>Work type master</h2><p>Set rates in Work Calculation / Salary. Saved rates stay active until changed.</p></div></div><table><thead><tr><th>WORK TYPE</th><th>RATE</th><th>UNIT</th><th>STATUS</th></tr></thead><tbody>{workTypes.map(w=><tr key={w.id}><td><strong>{w.name}</strong></td><td>{money(w.rate)}</td><td>{w.unit}</td><td><span className={'status '+w.status.toLowerCase()}>{w.status}</span></td></tr>)}</tbody></table></article>
+
+    {showAddModal && createPortal(
+      <div className="stock-modal-overlay bom-modal-overlay" onClick={closeAddModal}>
+        <section className="card measurement-form bom-template-modal work-type-batch-modal" style={{ maxWidth: 980, width: '95vw' }} role="dialog" aria-modal="true" aria-labelledby="add-staff-modal-title" onClick={event => event.stopPropagation()}>
+          <div className="form-title">
+            <div>
+              <h3 id="add-staff-modal-title">Add Staff</h3>
+              <p>Add one or more staff members with salary type, rate, joining date, and status.</p>
+            </div>
+            <button type="button" className="bom-modal-close" aria-label="Close add staff form" onClick={closeAddModal}><X size={20} /></button>
+          </div>
+          <form className="garment-type-popup-form" onSubmit={saveStaffRows}>
+            <div className="work-type-batch-body">
+              {staffRows.map((row, index) => (
+                <div className="work-type-batch-row" key={row.key} style={{ display: 'grid', gridTemplateColumns: '1.3fr 1fr 1.1fr 0.9fr 1fr 0.8fr 1.2fr auto', gap: 8, alignItems: 'end' }}>
+                  <label>Staff Name *
+                    <input autoFocus={index === 0} required placeholder="Enter staff name" value={row.name} onChange={e => updateStaffRow(row.key, { name: e.target.value })} />
+                  </label>
+                  <label>Mobile
+                    <input placeholder="Optional" value={row.mobile} onChange={e => updateStaffRow(row.key, { mobile: e.target.value })} />
+                  </label>
+                  <label>Salary Type
+                    <select value={row.salaryType} onChange={e => updateStaffRow(row.key, { salaryType: e.target.value as SalaryType })}>
+                      <option value="Piece Rate">Piece Rate</option>
+                      <option value="Fixed Monthly">Fixed Monthly</option>
+                      <option value="Daily Wage">Daily Wage</option>
+                    </select>
+                  </label>
+                  <label>{row.salaryType === 'Fixed Monthly' ? 'Monthly (Rs.)' : row.salaryType === 'Daily Wage' ? 'Daily (Rs.)' : 'Rate'}
+                    {row.salaryType === 'Fixed Monthly' ? (
+                      <input type="number" min="0" value={row.monthlySalary || ''} placeholder="15000" onChange={e => updateStaffRow(row.key, { monthlySalary: Number(e.target.value) })} />
+                    ) : row.salaryType === 'Daily Wage' ? (
+                      <input type="number" min="0" value={row.dailyRate || ''} placeholder="600" onChange={e => updateStaffRow(row.key, { dailyRate: Number(e.target.value) })} />
+                    ) : (
+                      <input disabled value="Work Entry" />
+                    )}
+                  </label>
+                  <label>Joining Date
+                    <input type="date" value={row.joiningDate} onChange={e => updateStaffRow(row.key, { joiningDate: e.target.value })} />
+                  </label>
+                  <label>Status
+                    <select value={row.status} onChange={e => updateStaffRow(row.key, { status: e.target.value as StaffEmployee['status'] })}>
+                      <option value="Active">Active</option>
+                      <option value="Inactive">Inactive</option>
+                      <option value="Left">Left</option>
+                    </select>
+                  </label>
+                  <label>Address
+                    <input placeholder="Optional" value={row.address} onChange={e => updateStaffRow(row.key, { address: e.target.value })} />
+                  </label>
+                  <button type="button" className="work-type-remove-row" aria-label={`Remove row ${index + 1}`} disabled={staffRows.length === 1} onClick={() => setStaffRows(rows => rows.filter(item => item.key !== row.key))}>
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              ))}
+              <button type="button" className="outline work-type-add-row" onClick={() => setStaffRows(rows => [...rows, emptyStaffRow()])}>
+                <Plus size={16} /> Add Row
+              </button>
+              {addError && <p className="stock-form-error" role="alert">{addError}</p>}
+            </div>
+            <div className="form-actions">
+              <button type="button" className="outline" onClick={closeAddModal}>Cancel</button>
+              <button type="submit" className="primary"><Save size={16} /> {staffRows.length === 1 ? 'Save Staff' : `Save ${staffRows.length} Staff`}</button>
+            </div>
+          </form>
+        </section>
+      </div>,
+      document.body
+    )}
+
+    {deleteTarget && createPortal(
+      <div className="salary-modal-overlay" onClick={() => setDeleteTarget(null)}>
+        <div className="salary-modal confirm-dialog" onClick={e => e.stopPropagation()}>
+          <div className="confirm-icon"><Trash2 size={24} /></div>
+          <h3>Delete staff record?</h3>
+          <p>Are you sure you want to delete <strong>{deleteTarget.name}</strong> ({deleteTarget.id})?</p>
+          <div className="salary-modal-actions">
+            <button type="button" className="outline" onClick={() => setDeleteTarget(null)}>Cancel</button>
+            <button type="button" className="danger-btn" onClick={confirmDeleteStaff}><Trash2 size={14} /> Delete</button>
+          </div>
+        </div>
+      </div>,
+      document.body
+    )}
 
     {/* ── Edit Staff Modal Dialog ────────────────────────────────────── */}
     {editingEmp && (

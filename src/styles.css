@@ -2187,7 +2187,7 @@ body{font-size:15px;background:#eef5f2;font-family:'DM Sans',system-ui,-apple-sy
 
 /* Dashboard polish: coloured filter bar, compact coloured summary panels, refined chart panels, and blue table header. */
 .business-dashboard .dashboard-heading{margin-bottom:12px}
-.business-dashboard .dashboard-heading .dashboard-colour-title{color:#17467f!important;font-size:23px!important;letter-spacing:-.4px;padding:2px 0}
+.business-dashboard .dashboard-heading .dashboard-colour-title{display:inline-block;color:#17467f!important;font-size:18px!important;font-weight:800;letter-spacing:-.2px;padding:4px 14px 4px 10px;border-left:4px solid #f59e0b;border-radius:6px;background:linear-gradient(90deg,#edf4ff 0%,#f8fbff 70%,transparent 100%);margin:0}
 .business-dashboard .dashboard-title-badges{margin-top:6px;gap:6px}
 .business-dashboard .dashboard-title-badges>span{background:#edf4ff;border:1px solid #c9dbf4;color:#225da5;font-weight:600;padding:4px 10px;font-size:11px}
 .business-dashboard .dashboard-heading .filterbar{background:#edf4ff;border:1px solid #c9dbf4;border-radius:11px;padding:10px 14px;gap:10px}
@@ -2489,3 +2489,117 @@ body{font-size:15px;background:#eef5f2;font-family:'DM Sans',system-ui,-apple-sy
 .garment-school-orders .stock-modal-overlay .primary{background:#17467f;border-color:#17467f;color:#fff}
 .garment-school-orders .stock-modal-overlay .primary:hover{background:#103760}
 @media(max-width:700px){.garment-school-orders .school-order-detail .detail-grid{grid-template-columns:1fr 1fr}}
+
+/* Sidebar natural business-flow section labels. */
+.app .sidebar .sidebar-nav-group{padding:10px 12px 4px;font-size:10px;font-weight:700;letter-spacing:.08em;color:#8aa4c4;text-transform:uppercase}
+.app .sidebar nav .nav-group{display:flex;flex-direction:column;gap:4px;width:100%}
+.app .sidebar nav button{width:100%;justify-content:flex-start}
+.workspace-group-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 24px 0}
+.workspace-group-bar button{padding:7px 14px;border-radius:999px;border:1px solid #c9dbf4;background:#edf4ff;color:#225da5;font-size:12px;font-weight:600;cursor:pointer}
+.workspace-group-bar button:hover{background:#dce8fc}
+.workspace-group-bar button.active{background:#225da5;border-color:#225da5;color:#fff}
+
+/* Staff Work & Payable Summary */
+.staff-work-pay-summary{display:flex;flex-direction:column;gap:16px}
+.swps-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.swps-kpi{border-radius:10px;padding:10px 13px;color:#fff;box-shadow:0 4px 12px rgba(15,23,42,.08)}
+.swps-kpi small,.swps-kpi strong,.swps-kpi span{color:#fff}
+.swps-kpi.is-blue{background:linear-gradient(135deg,#2563eb,#1e40af)}
+.swps-kpi.is-teal{background:linear-gradient(135deg,#0d9488,#0f766e)}
+.swps-kpi.is-amber{background:linear-gradient(135deg,#f59e0b,#d97706)}
+.swps-kpi.is-navy{background:linear-gradient(135deg,#334155,#0f172a)}
+.swps-kpi small{display:block;font-size:10.5px;opacity:.92;font-weight:600}
+.swps-kpi strong{display:block;font-size:17px;margin:2px 0 1px;font-weight:800}
+.swps-kpi span{font-size:11px;opacity:.9}
+.swps-grid{display:grid;grid-template-columns:340px 1fr;gap:14px;align-items:start}
+.swps-card .cardhead h2,.swps-table-card .cardhead h2{font-size:14px;color:#0f3d7a;font-weight:700}
+.swps-card .cardhead p,.swps-table-card .cardhead p{font-size:11.5px;color:#475569;margin-top:2px}
+.swps-bars{display:flex;flex-direction:column;gap:2px;margin-top:6px}
+.swps-bar-row{display:grid;grid-template-columns:112px 1fr 66px;gap:10px;align-items:center;padding:6px 8px;border:0;border-bottom:1px solid #f1f5f9;background:transparent;border-radius:7px;cursor:pointer;text-align:left;width:100%}
+.swps-bar-row:hover{background:#f1f5f9}
+.swps-bar-name{font-size:12px;font-weight:600;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.swps-bar-track{height:8px;background:#e2e8f0;border-radius:999px;overflow:hidden;display:block}
+.swps-bar-fill{height:100%;background:linear-gradient(90deg,#3b82f6,#2563eb);border-radius:999px;display:block}
+.swps-bar-qty{text-align:right;font-size:12px;font-weight:700;color:#007c68;text-decoration:underline}
+.swps-total-box{margin-top:8px;border-radius:8px;padding:7px 11px;display:flex;justify-content:space-between;align-items:center;font-size:11.5px;font-weight:700}
+.swps-table-card table{font-size:12px}
+.swps-table-card thead th{font-size:10.5px;padding:8px 12px}
+.swps-table-card tbody td{font-size:12px;padding:8px 12px}
+.report-grid .cardhead h2{font-size:14px;color:#0f3d7a;font-weight:700}
+.report-grid .cardhead p{font-size:11.5px;color:#475569;margin-top:2px}
+.report-grid table{font-size:12px}
+.report-grid thead th{font-size:10.5px;padding:8px 11px}
+.report-grid tbody td{font-size:12px;padding:8px 11px}
+.swps-total-box.is-blue-box{background:#f0f6ff;border:1px solid #bfdbfe;color:#1e3a8a}
+.swps-total-box.is-green-box{margin-top:6px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46}
+.compact-payout-doc .doc-meta.salary-meta>div{padding:5px 8px;font-size:11.5px}
+.compact-payout-doc .doc-table th,.compact-payout-doc .doc-table td{padding:5px 8px;font-size:11.5px;line-height:1.25}
+.compact-payout-doc .payout-total-bar{margin-top:10px;border:1.5px solid #1e56a0;background:#f0f6ff;border-radius:7px;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:12.5px;color:#0f3d7a}
+.swps-print-now-btn{height:34px;padding:0 14px;border:0;border-radius:8px;background:#f59e0b;color:#fff;font-weight:700;font-size:12.5px;cursor:pointer}
+.swps-print-now-btn:hover{background:#d97706}
+.swps-print-body{padding:18px 20px;max-height:76vh;overflow-y:auto}
+.swps-print-sheet{border:1px solid #cbd5e1;border-radius:10px;padding:18px;background:#fff}
+.swps-print-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:12px}
+.swps-print-sheet table{width:100%;border-collapse:collapse;font-size:12.5px}
+.swps-print-sheet thead th{background:#1e56a0;color:#fff;text-align:left;padding:8px 11px;font-size:11px;letter-spacing:.4px;text-transform:uppercase}
+.swps-print-sheet thead th:first-child{border-top-left-radius:7px}
+.swps-print-sheet thead th:last-child{border-top-right-radius:7px}
+.swps-print-sheet tbody td{padding:7px 11px;border-bottom:1px solid #e2e8f0;color:#1e293b}
+.swps-print-total-bar{margin-top:12px;border:1.5px solid #0f172a;background:#f8fafc;border-radius:8px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:13.5px;color:#0f172a}
+@media print{.swps-print-overlay{position:static!important;background:none!important;padding:0!important}.swps-print-modal{box-shadow:none!important;border:0!important;max-width:100%!important;width:100%!important}.swps-print-body{padding:0!important;max-height:none!important;overflow:visible!important}.swps-print-sheet{border:0!important;padding:0!important}}
+/* Compact receipt enhancements: No. nowrap, Payment History table, Total Paid / Balance bar */
+.compact-receipt-sheet .receipt-items th:first-child{white-space:nowrap}
+.compact-receipt-sheet .receipt-items td,.compact-receipt-sheet .receipt-items th{padding:5px 10px}
+.compact-receipt-sheet .receipt-notes{padding:8px 12px!important;font-size:11.5px!important}
+.compact-receipt-sheet .receipt-notes p{margin:3px 0!important;line-height:1.35!important}
+.compact-receipt-sheet .receipt-amounts dt,.compact-receipt-sheet .receipt-amounts dd{padding:4px 10px!important;font-size:11.5px!important;line-height:1.3!important}
+.receipt-paid-pill{display:inline-block;background:#dcfce7;color:#166534;border:1px solid #86efac;border-radius:4px;padding:2px 7px;margin:2px 0}
+.receipt-paid-highlight{background:#ecfdf5;color:#065f46;font-weight:700}
+.receipt-history-block{padding:9px 12px;border-bottom:1px solid #1e293b}
+.receipt-history-block h3{margin:0 0 6px;font-size:10.5px;font-weight:800;letter-spacing:.45px;text-transform:uppercase;color:#0f2942;background:#eef4fb;padding:4px 8px}
+.receipt-history-table{width:100%;border-collapse:collapse;font-size:11.5px}
+.receipt-history-table th{background:#eef4fb;color:#0f2942;border:1px solid #cbd5e1;padding:5px 9px;text-align:left;font-size:10.5px;text-transform:uppercase}
+.receipt-history-table th.num,.receipt-history-table td.num{text-align:right}
+.receipt-history-table td{border:1px solid #cbd5e1;padding:5px 9px;color:#0f172a}
+.receipt-history-table tr.is-current td{background:#ecfdf5;font-weight:700;color:#065f46}
+.receipt-totals-strip{margin-top:7px;background:#e6effc;border:1px solid #93c5fd;border-radius:4px;padding:6px 12px;display:flex;justify-content:space-between;font-size:12.5px;font-weight:800;color:#0f2942}
+/* Reports page: remove forced 850px min-width scroll, stack wide staff tables, highlight Net Surplus panel */
+.reports-page .module-table table,.report-grid .module-table table{min-width:0!important;width:100%}
+.reports-page .report-grid.report-grid-stack{grid-template-columns:1fr}
+.reports-page .net-row.highlighted-net-row{background:linear-gradient(135deg,#eff6ff,#dbeafe);border:1.5px solid #93c5fd;box-shadow:0 6px 16px rgba(30,86,160,.08);padding:14px 20px;justify-content:space-between;gap:16px}
+.reports-page .net-row.highlighted-net-row .net-item{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid #bfdbfe;border-radius:9px;padding:8px 14px;flex:1;min-width:200px;justify-content:space-between}
+.reports-page .net-row.highlighted-net-row .net-item span{font-size:12px;font-weight:700;color:#1e3a8a}
+.reports-page .net-row.highlighted-net-row .net-item b{font-size:16px}
+/* Compact Daily Work Entry panel with live Total Amount display */
+.compact-work-entry{padding:14px 18px}
+.compact-work-entry .cardhead{padding:0 0 8px}
+.compact-work-entry .work-job-fields{padding:8px 12px;margin-bottom:10px}
+.compact-work-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 12px;align-items:end}
+.compact-work-meta{display:grid;grid-template-columns:220px 280px;gap:12px;margin-bottom:10px}
+.compact-work-meta label,.compact-work-row label{font-size:11px;font-weight:600;color:#334155;display:flex;flex-direction:column;gap:4px}
+.compact-work-meta input,.compact-work-meta select,.compact-work-row input,.compact-work-row select{height:36px;padding:6px 10px;border:1px solid #cbd5e1;border-radius:7px;font-size:12.5px;background:#fff;width:100%}
+.compact-work-rows{display:flex;flex-direction:column;gap:8px}
+.compact-work-row{display:grid;grid-template-columns:90px 1.4fr 95px 165px 1.1fr 36px;gap:8px;align-items:end;background:#f8fafc;border:1px solid #e2e8f0;border-radius:9px;padding:8px 10px}
+.compact-work-actions{display:flex;align-items:center;gap:12px;margin-top:12px;flex-wrap:wrap}
+.compact-work-grand{margin-left:auto;font-size:13px;color:#0f3d7a;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:7px 12px}
+@media(max-width:960px){.compact-work-meta{grid-template-columns:1fr 1fr}.compact-work-row{grid-template-columns:1fr 1fr}}
+.compact-work-grid .remarks-span{grid-column:span 2}
+.compact-work-grid .work-add-btn{justify-self:start;height:36px;white-space:nowrap}
+.work-entry-total{background:#ecfdf5;border:1px solid #86efac;border-radius:8px;padding:6px 12px;display:flex;flex-direction:column;justify-content:center;min-height:38px}
+.work-entry-total span{font-size:10px;font-weight:700;color:#047857;text-transform:uppercase;letter-spacing:.3px}
+.work-entry-total strong{font-size:13.5px;font-weight:800;color:#065f46;margin-top:1px}
+@media(max-width:760px){.compact-work-grid{grid-template-columns:1fr}.compact-work-grid .remarks-span{grid-column:auto}}
+/* Customer Production filter row, 4-col modal header, blue Production orders header, inline Finishing checkbox */
+.customer-production-filters{flex-wrap:wrap;gap:8px}
+.customer-production-filters label{min-width:0}
+.customer-production-filters label:first-child select{min-width:105px;width:105px}
+.customer-production-filters select{min-width:125px}
+.customer-order-dialog .form-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.production-order-table thead th{background:#225da5!important;color:#fff!important}
+.production-order-table thead th .table-sort-button{color:#fff!important}
+.staff-master-table thead th{background:#225da5!important;color:#fff!important}
+.staff-master-table thead th .table-sort-button{color:#fff!important}
+.labour-filter input,.labour-filter select{min-width:130px}
+.job-stage-toggle{display:inline-flex!important;flex-direction:row!important;align-items:center!important;gap:8px!important;font-size:13px;font-weight:600;color:#1e293b;cursor:pointer}
+.job-stage-toggle input[type="checkbox"]{width:16px!important;height:16px!important;margin:0!important;display:inline-block!important;flex-shrink:0}
+@media(max-width:960px){.swps-grid{grid-template-columns:1fr}.swps-kpis{grid-template-columns:repeat(2,1fr)}.customer-order-dialog .form-grid{grid-template-columns:1fr 1fr}}
