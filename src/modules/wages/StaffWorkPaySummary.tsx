@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Calculator, ChevronDown, Eye, MessageSquare, Printer, WalletCards, X } from 'lucide-react';
-import type { AttendanceEntry, Employee, SalaryPayment, WorkEntry, WorkType } from '../../shared/types';
+import type { AttendanceEntry, Employee, OvertimeEntry, SalaryPayment, WorkEntry, WorkType } from '../../shared/types';
 import { defaultWorkTypes } from '../../shared/defaults';
 import type { CompanySettings } from '../settings/SettingsPage';
 
@@ -15,6 +15,7 @@ type StaffWorkPaySummaryProps = {
   advances: AdvanceEntry[];
   salaryHistory: SalaryPayment[];
   attendance?: AttendanceEntry[];
+  overtimeEntries?: OvertimeEntry[];
   company: CompanySettings;
   employeeId: string;
   from: string;
@@ -37,6 +38,7 @@ export function StaffWorkPaySummary({
   advances,
   salaryHistory,
   attendance = [],
+  overtimeEntries = [],
   company,
   employeeId,
   from,
@@ -93,10 +95,14 @@ export function StaffWorkPaySummary({
           .map(a => a.date),
       ]).size;
 
-      let earned = pieceEarned;
+      const empOvertime = overtimeEntries.filter(ot => ot.employeeId === emp.id && inRange(ot.date, from, to));
+      const otHours = Math.round(empOvertime.reduce((sum, ot) => sum + ot.hours, 0) * 100) / 100;
+      const otAmount = Math.round(empOvertime.reduce((sum, ot) => sum + ot.amount, 0) * 100) / 100;
+
+      let earned = pieceEarned + otAmount;
       if (mode === 'salary') {
-        if (salaryType === 'Fixed Monthly') earned = emp.monthlySalary || 0;
-        else if (salaryType === 'Daily Wage') earned = workedDays * (emp.dailyRate || 0);
+        if (salaryType === 'Fixed Monthly') earned = (emp.monthlySalary || 0) + otAmount;
+        else if (salaryType === 'Daily Wage') earned = workedDays * (emp.dailyRate || 0) + otAmount;
       }
 
       const totalAdv = advances.filter(a => a.employeeId === emp.id && (!to || a.date <= to)).reduce((s, a) => s + a.amount, 0);
@@ -111,8 +117,11 @@ export function StaffWorkPaySummary({
         emp,
         salaryType,
         entries: empEntries,
+        overtime: empOvertime,
         pieces,
         workedDays,
+        otHours,
+        otAmount,
         earned,
         pendingAdvance,
         alreadyPaid,
@@ -278,34 +287,38 @@ export function StaffWorkPaySummary({
                 const singleSlip = latestPaidSlipFor(singleRow.emp.id);
                 return (
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    {singlePaid && singleSlip ? (
-                      <button type="button" className="outline" style={{ borderColor: '#047857', color: '#047857', fontWeight: 600 }} onClick={() => onViewSlip ? onViewSlip(singleSlip) : setDetailEmployeeId(singleRow.emp.id)}>
-                        View Slip ({singleSlip.id})
-                      </button>
-                    ) : (
-                      <button type="button" className="primary" onClick={() => onPaySalary ? onPaySalary(singleRow.emp.id) : setDetailEmployeeId(singleRow.emp.id)}>
-                        Pay Salary
-                      </button>
+                    {mode === 'salary' && (
+                      <>
+                        {singlePaid && singleSlip ? (
+                          <button type="button" className="outline" style={{ borderColor: '#047857', color: '#047857', fontWeight: 600 }} onClick={() => onViewSlip ? onViewSlip(singleSlip) : setDetailEmployeeId(singleRow.emp.id)}>
+                            View Slip ({singleSlip.id})
+                          </button>
+                        ) : (
+                          <button type="button" className="primary" onClick={() => onPaySalary ? onPaySalary(singleRow.emp.id) : setDetailEmployeeId(singleRow.emp.id)}>
+                            Pay Salary
+                          </button>
+                        )}
+                        {onSendSms && (
+                          <button type="button" className="outline" onClick={() => onSendSms(singleRow.emp.id, singleSlip, { gross: singleRow.earned, advance: singleRow.pendingAdvance, alreadyPaid: singleRow.alreadyPaid, payable: singleRow.payable })}>
+                            <MessageSquare size={14} /> Send SMS
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="outline"
+                          aria-label={`More actions for ${singleRow.emp.name}`}
+                          onClick={e => {
+                            e.stopPropagation();
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            setActionMenu(actionMenu?.empId === singleRow.emp.id ? null : {
+                              empId: singleRow.emp.id,
+                              top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 210)),
+                              left: Math.max(8, Math.min(rect.right - 210, window.innerWidth - 218)),
+                            });
+                          }}
+                        ><ChevronDown size={14} /></button>
+                      </>
                     )}
-                    {onSendSms && (
-                      <button type="button" className="outline" onClick={() => onSendSms(singleRow.emp.id, singleSlip, { gross: singleRow.earned, advance: singleRow.pendingAdvance, alreadyPaid: singleRow.alreadyPaid, payable: singleRow.payable })}>
-                        <MessageSquare size={14} /> Send SMS
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="outline"
-                      aria-label={`More actions for ${singleRow.emp.name}`}
-                      onClick={e => {
-                        e.stopPropagation();
-                        const rect = e.currentTarget.getBoundingClientRect();
-                        setActionMenu(actionMenu?.empId === singleRow.emp.id ? null : {
-                          empId: singleRow.emp.id,
-                          top: Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 210)),
-                          left: Math.max(8, Math.min(rect.right - 210, window.innerWidth - 218)),
-                        });
-                      }}
-                    ><ChevronDown size={14} /></button>
                     <button type="button" className="outline" onClick={() => setDetailEmployeeId(singleRow.emp.id)}>
                       View Complete Details
                     </button>
@@ -438,7 +451,16 @@ export function StaffWorkPaySummary({
                     <td><strong>{money(row.amount)}</strong></td>
                   </tr>
                 ))}
-                {!singleTypeBreakdown.length && (
+                {singleRow.otHours > 0 && (
+                  <tr style={{ cursor: 'pointer' }} onClick={() => setDetailEmployeeId(singleRow.emp.id)}>
+                    <td><strong>Overtime (OT)</strong></td>
+                    <td>{singleRow.overtime.length}</td>
+                    <td><span style={{ color: '#007c68', fontWeight: 700, textDecoration: 'underline' }}>{singleRow.otHours} hrs</span></td>
+                    <td>Hourly</td>
+                    <td><strong>{money(singleRow.otAmount)}</strong></td>
+                  </tr>
+                )}
+                {!singleTypeBreakdown.length && !singleRow.overtime.length && (
                   <tr><td colSpan={5} style={{ textAlign: 'center', padding: 20 }}>No work entries found for {singleRow.emp.name} in this date range.</td></tr>
                 )}
               </tbody>
@@ -474,7 +496,7 @@ export function StaffWorkPaySummary({
             <div className="form-title">
               <div>
                 <h3>{selectedRow.emp.name} — Complete Work &amp; Pay Details</h3>
-                <p>{selectedRow.pieces} pcs · Earned {money(selectedRow.earned)}{mode === 'salary' ? ` · Advance ${money(selectedRow.pendingAdvance)} · Paid ${money(selectedRow.alreadyPaid)}` : ''} · To Pay {money(selectedRow.payable)}</p>
+                <p>{selectedRow.pieces} pcs{selectedRow.otHours > 0 ? ` · ${selectedRow.otHours} OT hrs` : ''} · Earned {money(selectedRow.earned)}{mode === 'salary' ? ` · Advance ${money(selectedRow.pendingAdvance)} · Paid ${money(selectedRow.alreadyPaid)}` : ''} · To Pay {money(selectedRow.payable)}</p>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <label className="print-option" style={{ fontSize: 12.5, display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}><input type="checkbox" checked={modalWithRate} onChange={e => setModalWithRate(e.target.checked)} /> Rate</label>
@@ -493,6 +515,9 @@ export function StaffWorkPaySummary({
                 ).map(([name, qty]) => (
                   <span key={name} className="job-step-pill is-done">{name}: {qty} pcs</span>
                 ))}
+                {selectedRow.otHours > 0 && (
+                  <span className="job-step-pill is-done">Overtime (OT): {selectedRow.otHours} hrs ({money(selectedRow.otAmount)})</span>
+                )}
               </div>
               <table>
                 <thead>
@@ -520,8 +545,18 @@ export function StaffWorkPaySummary({
                       </tr>
                     );
                   })}
-                  {!selectedRow.entries.length && (
-                    <tr><td colSpan={6} style={{ textAlign: 'center', padding: 16 }}>No piece-rate entries in this period.</td></tr>
+                  {selectedRow.overtime.map(ot => (
+                    <tr key={ot.id}>
+                      <td>{ot.date}</td>
+                      <td><strong>Overtime (OT)</strong></td>
+                      <td><strong>{ot.hours} hrs</strong></td>
+                      <td>{money(ot.hourlyRate)}/hr</td>
+                      <td><strong>{money(ot.amount)}</strong></td>
+                      <td>{ot.remarks || '-'}</td>
+                    </tr>
+                  ))}
+                  {!selectedRow.entries.length && !selectedRow.overtime.length && (
+                    <tr><td colSpan={6} style={{ textAlign: 'center', padding: 16 }}>No piece-rate or overtime entries in this period.</td></tr>
                   )}
                 </tbody>
               </table>
