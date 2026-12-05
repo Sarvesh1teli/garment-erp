@@ -10,6 +10,7 @@ export type JobOperation = {
   name: string;
   target: number;
   employeeId: string;
+  targetDate?: string;
 };
 
 export type JobProgress = {

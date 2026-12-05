@@ -1,5 +1,6 @@
 import { PurchaseFields, emptyPurchaseFields } from '../../shared/PurchaseViews';
-import { isJobReadyStock } from '../../shared/jobReadyStock';
+import { isJobReadyStock, jobReadyBalance } from '../../shared/jobReadyStock';
+import { useJobWork } from '../../shared/JobWorkContext';
 import { createPortal } from 'react-dom';
 import { GarmentInvoiceSmsButton } from '../../shared/GarmentInvoiceSmsButton';
 import { ReadyGarmentInventory, StockMovementHistory } from '../../shared/CommerceViews';
@@ -255,7 +256,10 @@ const [scanHistory,setScanHistory]=useState<{barcode:string;time:string}[]>([]);
   const [materialOutTo,setMaterialOutTo]=useState('');
   const [editEntry,setEditEntry]=useState<SchoolStock|CustomerStock|null>(null);
   const [confirmStock,setConfirmStock]=useState<SchoolStock|null>(null);
+  const jobWork=useJobWork();
+  const [confirmManualJobStock,setConfirmManualJobStock]=useState(false);
   const [showPartyStock,setShowPartyStock]=useState(false);
+  useEffect(()=>{if(showPartyStock)setConfirmManualJobStock(false);},[showPartyStock]);
   const [showIssueStockModal,setShowIssueStockModal]=useState(false);
   const garments=catalog.names;
   const allSizes=Array.from(new Set([...defaultSizes,...customSizes,...schoolStock.map(row=>row.size),...customerStock.map(row=>row.size),...sales.flatMap(sale=>sale.items?.map(item=>item.size)||[sale.size]),...[partyForm,...extraStockRows].filter(row=>row.size==='Custom').map(row=>row.customSize)].map(size=>String(size||'').trim()).filter(Boolean))).sort(sortSizes);
@@ -888,6 +892,7 @@ const saveScanStockIn=async()=>{
   const openAddPartyStock=()=>{setEditEntry(null);setExtraStockRows([]);setStockFormError('');setPartyForm({...emptyPartyForm(),type:inTab==='customer'?'Customer':'School',party:navParams?.fromSchool?String(navParams.fromSchool):''});setShowPartyStock(true)};
   const closePartyStockForm=()=>{setShowPartyStock(false);setEditEntry(null);setPartyForm(emptyPartyForm());setExtraStockRows([]);setStockFormError('')};
 
+  const matchingActiveJobs=!editEntry&&showPartyStock&&partyForm.type==='School'&&partyForm.party&&partyForm.party!==COMMON_STOCK?(jobWork?.jobs||[]).filter(job=>job.owner==='school'&&job.party===partyForm.party&&jobReadyBalance(job).transferred<job.quantity&&batchRows.some(r=>(r.garment==='Other'?r.customGarment.trim():r.garment)===job.garment&&r.gender===job.gender&&(r.size==='Custom'?r.customSize.trim():r.size)===job.size)):[];
   const partyStockModal=showPartyStock ? (<div className="stock-modal-overlay"><article className="card measurement-form entry-modal ready-stock-batch-modal" onClick={e=>e.stopPropagation()}>
     <div className="form-title"><div><h2>{editEntry?'Edit ready stock':'Add ready stock'}</h2><p>{partyForm.type==='School'?'Choose General Stock or a school, then add garments by gender and size.':'Record customer ready pieces by garment and size.'}</p></div></div>
     <div className="form-grid">
@@ -907,8 +912,12 @@ const saveScanStockIn=async()=>{
       </div>)}
     </div>
     {partyForm.type==='School'&&!editEntry&&<div className="ready-stock-batch-footer"><button className="outline" onClick={()=>setExtraStockRows(current=>[...current,emptyBatchRow()])}><Plus size={16}/> Add Row</button><span>{batchRows.length} rows / {batchRows.reduce((sum,row)=>sum+(Number(row.count)||0),0)} pieces</span></div>}
+    {matchingActiveJobs.length>0&&<div style={{marginTop:10,padding:'10px 12px',borderRadius:8,border:'1px solid #f59e0b',background:'#fffbeb',color:'#92400e',fontSize:12.5}}>
+      <strong>Active Job Card Warning:</strong> {matchingActiveJobs.map(j=>j.reference).join(', ')} already {matchingActiveJobs.length===1?'has':'have'} pending production for this school, garment and size. For in-house production, transfer finished pieces from <strong>Job Card → Quality Check → Move to Ready Stock</strong> to avoid double-counting.
+      <label style={{display:'flex',alignItems:'center',gap:8,marginTop:8,fontWeight:600,cursor:'pointer'}}><input type="checkbox" checked={confirmManualJobStock} onChange={e=>setConfirmManualJobStock(e.target.checked)}/> I understand — this is separate opening or outsourced stock</label>
+    </div>}
     {stockFormError&&<p role="alert" className="stock-form-error">{stockFormError}</p>}
-    <div className="form-actions"><button className="outline" onClick={closePartyStockForm}>Cancel</button><button className="primary" onClick={addPartyStock}><Save size={16}/> {editEntry?'Save changes':partyForm.type==='School'?'Save All':'Add stock'}</button></div>
+    <div className="form-actions"><button className="outline" onClick={closePartyStockForm}>Cancel</button><button className="primary" disabled={matchingActiveJobs.length>0&&!confirmManualJobStock} onClick={addPartyStock}><Save size={16}/> {editEntry?'Save changes':partyForm.type==='School'?'Save All':'Add stock'}</button></div>
   </article></div>) : null;
 
   const allocationModal=allocationForm&&<div className="stock-modal-overlay"><article className="card measurement-form entry-modal ready-stock-batch-modal" onClick={e=>e.stopPropagation()}>

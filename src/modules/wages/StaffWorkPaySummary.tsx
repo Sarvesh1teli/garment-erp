@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Calculator, ChevronDown, Eye, Printer, WalletCards, X } from 'lucide-react';
+import { Calculator, ChevronDown, Eye, MessageSquare, Printer, WalletCards, X } from 'lucide-react';
 import type { AttendanceEntry, Employee, SalaryPayment, WorkEntry, WorkType } from '../../shared/types';
 import { defaultWorkTypes } from '../../shared/defaults';
 import type { CompanySettings } from '../settings/SettingsPage';
@@ -23,6 +23,7 @@ type StaffWorkPaySummaryProps = {
   onPaySalary?: (employeeId: string) => void;
   onViewSlip?: (payment: SalaryPayment) => void;
   onPrintBreakdown?: (employeeId: string, withRate: boolean) => void;
+  onSendSms?: (employeeId: string, paidSlip?: SalaryPayment, summary?: { gross: number; advance: number; alreadyPaid: number; payable: number }) => void;
 };
 
 const money = (value: number) => `Rs. ${(Math.round(value * 100) / 100).toLocaleString('en-IN')}`;
@@ -44,6 +45,7 @@ export function StaffWorkPaySummary({
   onPaySalary,
   onViewSlip,
   onPrintBreakdown,
+  onSendSms,
 }: StaffWorkPaySummaryProps) {
   const [detailEmployeeId, setDetailEmployeeId] = useState<string | null>(null);
   const [showPrint, setShowPrint] = useState(false);
@@ -285,6 +287,11 @@ export function StaffWorkPaySummary({
                         Pay Salary
                       </button>
                     )}
+                    {onSendSms && (
+                      <button type="button" className="outline" onClick={() => onSendSms(singleRow.emp.id, singleSlip, { gross: singleRow.earned, advance: singleRow.pendingAdvance, alreadyPaid: singleRow.alreadyPaid, payable: singleRow.payable })}>
+                        <MessageSquare size={14} /> Send SMS
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="outline"
@@ -448,6 +455,7 @@ export function StaffWorkPaySummary({
           <div className="advance-menu-backdrop" onClick={() => setActionMenu(null)}>
             <div className="advance-action-menu" style={{ position: 'fixed', top: actionMenu.top, left: actionMenu.left, right: 'auto', minWidth: 210 }} onClick={e => e.stopPropagation()}>
               {menuSlip && <button type="button" onClick={() => { setActionMenu(null); onViewSlip?.(menuSlip); }}><Printer size={13} /> View / Print Slip ({menuSlip.id})</button>}
+              {onSendSms && <button type="button" onClick={() => { const id = actionMenu.empId; setActionMenu(null); onSendSms(id, menuSlip, menuRow ? { gross: menuRow.earned, advance: menuRow.pendingAdvance, alreadyPaid: menuRow.alreadyPaid, payable: menuRow.payable } : undefined); }}><MessageSquare size={13} /> Send SMS</button>}
               <button type="button" onClick={() => { const id = actionMenu.empId; setActionMenu(null); onShowSalary ? onShowSalary(id) : setDetailEmployeeId(id); }}><Calculator size={13} /> Show Salary</button>
               {!menuPaid && <button type="button" onClick={() => { const id = actionMenu.empId; setActionMenu(null); onPaySalary ? onPaySalary(id) : setDetailEmployeeId(id); }}><WalletCards size={13} /> Pay Salary</button>}
               <button type="button" onClick={() => { const id = actionMenu.empId; setActionMenu(null); if (onPrintBreakdown) onPrintBreakdown(id, true); else { setModalWithRate(true); setDetailEmployeeId(id); } }}><Printer size={13} /> Print Breakdown (With Rate)</button>
@@ -580,9 +588,12 @@ export function StaffWorkPaySummary({
                     )}
                   </tbody>
                 </table>
-                <div className="swps-print-total-bar">
+                <div className="swps-print-total-bar" style={{ flexWrap: 'wrap', gap: 12 }}>
                   <span>Total Pieces: {totalPieces} pcs ({staffRows.length} staff)</span>
-                  <span>TOTAL AMOUNT TO PAY: {money(totalPayable)}</span>
+                  <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'center' }}>
+                    {mode === 'salary' && <span>TOTAL PAID AMOUNT: {money(totalPaid)}</span>}
+                    <span>TOTAL AMOUNT TO PAY: {money(totalPayable)}</span>
+                  </div>
                 </div>
               </div>
             </div>

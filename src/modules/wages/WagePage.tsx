@@ -10,12 +10,14 @@ import { createPortal } from 'react-dom';
 import { advanceUsedInSalary } from '../../shared/advanceProtection';
 
 import { SalarySmsAction } from '../../shared/GarmentReceiptSmsActions';
+import { SmsComposerModal, type SmsDraft } from '../../shared/SmsComposerModal';
+import { formatSalarySms, sendSmsViaGateway, type SmsLanguage } from '../../shared/sms';
 
 import { GarmentTypesMaster, useGarmentTypes } from '../../shared/GarmentTypes';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { AlertTriangle, BarChart3, Calculator, CheckCircle2, ClipboardList, Eye, Pencil, Plus, Printer, ReceiptText, RotateCcw, Save, Search, Settings, Tag, Trash2, WalletCards, X } from 'lucide-react';
+import { AlertTriangle, BarChart3, Calculator, CheckCircle2, ClipboardList, Eye, MessageSquare, Pencil, Plus, Printer, ReceiptText, RotateCcw, Save, Search, Settings, Tag, Trash2, WalletCards, X } from 'lucide-react';
 
 import type React from 'react';
 
@@ -195,6 +197,38 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
   const [openHistoryAction,setOpenHistoryAction]=useState<string|null>(null);
 
   const [historyDropdownPos,setHistoryDropdownPos]=useState<{top:number;left:number}|null>(null);
+
+  const [salarySmsTarget,setSalarySmsTarget]=useState<{referenceId:string;name:string;phone:string;from:string;to:string;gross:number;recover:number;roundOffAdjustment?:number;netPayable:number;mode:string}|null>(null);
+  const [salarySmsDraft,setSalarySmsDraft]=useState<SmsDraft|null>(null);
+  const [salarySmsLang,setSalarySmsLang]=useState<SmsLanguage>('english');
+  const [salarySmsSending,setSalarySmsSending]=useState(false);
+  const [salarySmsNotice,setSalarySmsNotice]=useState('');
+
+  const openExternalSalarySms=(empId:string,slip?:SalaryPayment,summary?:{gross:number;advance:number;alreadyPaid:number;payable:number})=>{
+    const emp=employees.find(e=>e.id===empId);
+    const name=emp?.name||empId;
+    const phone=emp?.mobile&&emp.mobile!=='-'?emp.mobile:'';
+    const target=slip
+      ? {referenceId:slip.id,name,phone,from:slip.from,to:slip.to,gross:slip.gross,recover:slip.recover,roundOffAdjustment:slip.roundOffAdjustment,netPayable:slip.netPayable,mode:slip.mode}
+      : {referenceId:`${empId}:${from}:${to}`,name,phone,from,to,gross:summary?.gross??0,recover:0,netPayable:summary?.payable??0,mode};
+    setSalarySmsTarget(target);
+    setSalarySmsNotice('');
+    setSalarySmsDraft({
+      recipientName:target.name,
+      recipientPhone:target.phone,
+      title:slip?slip.id:`${target.name} Salary`,
+      message:formatSalarySms({employeeName:target.name,from:target.from,to:target.to,gross:target.gross,recover:target.recover,roundOffAdjustment:target.roundOffAdjustment,netPayable:target.netPayable,mode:target.mode,companyName:company.name,language:salarySmsLang}),
+    });
+  };
+  const sendExternalSalarySms=async()=>{
+    if(!salarySmsDraft||!salarySmsTarget)return;
+    setSalarySmsSending(true);
+    setSalarySmsNotice('');
+    const result=await sendSmsViaGateway({...salarySmsDraft,referenceType:'salary',referenceId:salarySmsTarget.referenceId});
+    setSalarySmsSending(false);
+    setSalarySmsNotice(result.message);
+    if(result.ok){setSalarySmsDraft(null);setSalarySmsTarget(null);}
+  };
 
   const [openPriceAction,setOpenPriceAction]=useState<string|null>(null);
 
@@ -1403,7 +1437,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
     {wageTab==='advance'&&<section className="advance-history-view"><p role="status">{advanceNotice}</p><Table paged sortable title="Advance payment history" copy="Employee advances in the selected date range" headers={['ADVANCE','DATE','EMPLOYEE','AMOUNT','MODE','REMARKS']} rows={advances.filter(entry=>(!employeeId||entry.employeeId===employeeId)&&inRange(entry.date,from,to)).map(entry=>[entry.id,entry.date,employees.find(employee=>employee.id===entry.employeeId)?.name||entry.employeeId,money(entry.amount),entry.mode,entry.remarks||'-'])} actions={cells=>{const entry=advances.find(row=>row.id===cells[0]);return entry?<div className="advance-actions"><button className="outline" aria-expanded={advanceAction===entry.id} onClick={event=>{const rect=event.currentTarget.getBoundingClientRect();setAdvanceMenuPos({top:Math.max(8,Math.min(rect.bottom+4,window.innerHeight-135)),left:Math.max(8,Math.min(rect.right-140,window.innerWidth-148))});setAdvanceAction(advanceAction===entry.id?null:entry.id);}}>Actions ▾</button>{advanceAction===entry.id&&createPortal(<div className="advance-menu-backdrop" onClick={()=>setAdvanceAction(null)}><div className="advance-action-menu" style={{position:'fixed',top:advanceMenuPos.top,left:advanceMenuPos.left,right:'auto'}} onClick={event=>event.stopPropagation()}><button onClick={()=>openAdvance(entry,true)}>View</button><button onClick={()=>{if(advanceUsed(entry)){setAdvanceAction(null);setAdvanceNotice('This advance is already used in a recorded salary and cannot be edited.');}else openAdvance(entry);}}>Edit</button><button onClick={()=>deleteAdvance(entry)}>Delete</button></div></div>,document.body)}</div>:null;}}/>{advanceModal&&createPortal(<div className="stock-modal-overlay advance-modal-overlay"><article className="card salary-panel advance-entry-modal" role="dialog" aria-modal="true" aria-label="Advance payment" onClick={event=>event.stopPropagation()}><div className="cardhead"><div><h2>Advance payment</h2><p>Add employee advance here. It is not deducted until recovery is entered in salary.</p></div><WalletCards size={18}/></div><p role="status">{advanceNotice}</p><fieldset className="advance-form" disabled={advanceModal==='view'}><label>Date<input type="date" value={advanceForm.date} onChange={e=>setAdvanceForm({...advanceForm,date:e.target.value})}/></label><label>Employee<select value={advanceForm.employeeId} onChange={e=>setAdvanceForm({...advanceForm,employeeId:e.target.value})}><option value="">Select employee</option>{activeStaff.map(e=><option value={e.id} key={e.id}>{e.name}</option>)}</select></label><label>Advance amount<input type="number" min="0" value={advanceForm.amount} onChange={e=>setAdvanceForm({...advanceForm,amount:Number(e.target.value)})}/></label><label>Payment mode<select value={advanceForm.mode} onChange={e=>setAdvanceForm({...advanceForm,mode:e.target.value as 'Cash'|'UPI'|'Bank'})}><option>Cash</option><option>UPI</option><option>Bank</option></select></label><label className="wide">Remarks<input value={advanceForm.remarks} onChange={e=>setAdvanceForm({...advanceForm,remarks:e.target.value})} placeholder="Optional"/></label></fieldset>{advanceModal!=='view'&&<button className="primary" onClick={addAdvance}><Save size={16}/> {advanceModal==='edit'?'Save changes':'Add advance'}</button>}<button className="outline" onClick={()=>setAdvanceModal(null)}>Close</button></article></div>,document.body)}</section>}
 
-    {wageTab==='salary'&&salarySubTab==='payable'&&<StaffWorkPaySummary mode="salary" employees={employees} workEntries={workEntries} workTypes={workTypes} advances={advances} salaryHistory={salaryHistory} attendance={attendance} company={company} employeeId={employeeId} from={from} to={to} onShowSalary={id=>{setEmployeeId(id);setWorkForm(f=>({...f,employeeId:id}));setSalarySubTab('individual');setShowWorkBreakdown(true);setShowSalaryPayment(false);}} onPaySalary={id=>{setEmployeeId(id);setWorkForm(f=>({...f,employeeId:id}));setPayModalDate(new Date().toISOString().slice(0,10));setPayModalRemarks('');setPayModalSms(false);setPayModalOpen(true);}} onViewSlip={slip=>setViewHistory(slip)} onPrintBreakdown={(id,withRate)=>{setEmployeeId(id);setWorkForm(f=>({...f,employeeId:id}));setBreakdownShowRate(withRate);setShowWorkBreakdownPrint(true);}} />}
+    {wageTab==='salary'&&salarySubTab==='payable'&&<StaffWorkPaySummary mode="salary" employees={employees} workEntries={workEntries} workTypes={workTypes} advances={advances} salaryHistory={salaryHistory} attendance={attendance} company={company} employeeId={employeeId} from={from} to={to} onShowSalary={id=>{setEmployeeId(id);setWorkForm(f=>({...f,employeeId:id}));setSalarySubTab('individual');setShowWorkBreakdown(true);setShowSalaryPayment(false);}} onPaySalary={id=>{setEmployeeId(id);setWorkForm(f=>({...f,employeeId:id}));setPayModalDate(new Date().toISOString().slice(0,10));setPayModalRemarks('');setPayModalSms(false);setPayModalOpen(true);}} onViewSlip={slip=>setViewHistory(slip)} onPrintBreakdown={(id,withRate)=>{setEmployeeId(id);setWorkForm(f=>({...f,employeeId:id}));setBreakdownShowRate(withRate);setShowWorkBreakdownPrint(true);}} onSendSms={openExternalSalarySms} />}
 
     {wageTab==='salary'&&salarySubTab==='individual'&&<>
 
@@ -1465,7 +1499,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
       )}</>}
 
-    {wageTab==='history'&&<><Stats values={[[ 'Payments',String(salaryHistoryRows.length),employeeId ? 'for selected employee' : 'all employees'],[ 'Total Gross',money(filteredSalaryHistory.reduce((a,b)=>a+(b.gross||0),0)),'total work amount'],[ 'Total Net Paid',money(filteredSalaryHistory.reduce((a,b)=>a+(b.netPayable||0),0)),'after recovery'],[ 'Last Paid',filteredSalaryHistory[0]?.paidDate||'-','most recent' ]]}/><Table paged={true} title="Salary history" copy="Each payment snapshots its slip values and can be reprinted" headers={['SAL ID','EMPLOYEE','PAID DATE','PERIOD','SALARY TYPE','WORK DAYS','PIECES','GROSS','RECOVERED','NET PAYABLE','MODE']} rows={salaryHistoryRows} actions={r=>{const pay=salaryHistory.find(x=>x.id===r[0]);return pay?<div className="dropdown-action-cell"><button type="button" className="outline mini-action dropdown-trigger" onClick={e=>{e.stopPropagation();const rect=(e.currentTarget as HTMLElement).getBoundingClientRect();const pos={top:rect.bottom+4,left:Math.max(8,rect.right-160)};setHistoryDropdownPos(openHistoryAction===pay.id?null:pos);setOpenHistoryAction(openHistoryAction===pay.id?null:pay.id)}}>Actions <span className="dropdown-arrow"/></button>{openHistoryAction===pay.id&&historyDropdownPos&&<div className="dropdown-menu" style={{top:historyDropdownPos.top,left:historyDropdownPos.left}}><button type="button" className="dropdown-item" onClick={()=>{setOpenHistoryAction(null);setHistoryDropdownPos(null);setViewHistory(pay)}}><Printer size={14}/> Print Slip</button><button type="button" className="dropdown-item danger" onClick={()=>{setOpenHistoryAction(null);setHistoryDropdownPos(null);setDeleteTarget(pay);setMasterAuth({username:'',password:''});setMasterError('')}}><Trash2 size={14}/> Delete</button></div>}</div>:null}}/></>}
+    {wageTab==='history'&&<><Stats values={[[ 'Payments',String(salaryHistoryRows.length),employeeId ? 'for selected employee' : 'all employees'],[ 'Total Gross',money(filteredSalaryHistory.reduce((a,b)=>a+(b.gross||0),0)),'total work amount'],[ 'Total Net Paid',money(filteredSalaryHistory.reduce((a,b)=>a+(b.netPayable||0),0)),'after recovery'],[ 'Last Paid',filteredSalaryHistory[0]?.paidDate||'-','most recent' ]]}/><Table paged={true} title="Salary history" copy="Each payment snapshots its slip values and can be reprinted" headers={['SAL ID','EMPLOYEE','PAID DATE','PERIOD','SALARY TYPE','WORK DAYS','PIECES','GROSS','RECOVERED','NET PAYABLE','MODE']} rows={salaryHistoryRows} actions={r=>{const pay=salaryHistory.find(x=>x.id===r[0]);return pay?<div className="dropdown-action-cell"><button type="button" className="outline mini-action dropdown-trigger" onClick={e=>{e.stopPropagation();const rect=(e.currentTarget as HTMLElement).getBoundingClientRect();const pos={top:rect.bottom+4,left:Math.max(8,rect.right-160)};setHistoryDropdownPos(openHistoryAction===pay.id?null:pos);setOpenHistoryAction(openHistoryAction===pay.id?null:pay.id)}}>Actions <span className="dropdown-arrow"/></button>{openHistoryAction===pay.id&&historyDropdownPos&&<div className="dropdown-menu" style={{top:historyDropdownPos.top,left:historyDropdownPos.left}}><button type="button" className="dropdown-item" onClick={()=>{setOpenHistoryAction(null);setHistoryDropdownPos(null);setViewHistory(pay)}}><Printer size={14}/> Print Slip</button><button type="button" className="dropdown-item" onClick={()=>{setOpenHistoryAction(null);setHistoryDropdownPos(null);openExternalSalarySms(pay.employeeId,pay)}}><MessageSquare size={14}/> Send SMS</button><button type="button" className="dropdown-item danger" onClick={()=>{setOpenHistoryAction(null);setHistoryDropdownPos(null);setDeleteTarget(pay);setMasterAuth({username:'',password:''});setMasterError('')}}><Trash2 size={14}/> Delete</button></div>}</div>:null}}/></>}
 
     {wageTab==='masters'&&<>
 
@@ -2587,6 +2621,8 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
     </div>
 
   )}
+
+  {salarySmsDraft&&salarySmsTarget&&<SmsComposerModal draft={salarySmsDraft} setDraft={setSalarySmsDraft} onClose={()=>{setSalarySmsDraft(null);setSalarySmsTarget(null);}} onSend={sendExternalSalarySms} sending={salarySmsSending} notice={salarySmsNotice} language={salarySmsLang} onLanguageChange={lang=>{setSalarySmsLang(lang);setSalarySmsDraft({...salarySmsDraft,message:formatSalarySms({employeeName:salarySmsTarget.name,from:salarySmsTarget.from,to:salarySmsTarget.to,gross:salarySmsTarget.gross,recover:salarySmsTarget.recover,roundOffAdjustment:salarySmsTarget.roundOffAdjustment,netPayable:salarySmsTarget.netPayable,mode:salarySmsTarget.mode,companyName:company.name,language:lang})});}}/>}
 
   </section>
 

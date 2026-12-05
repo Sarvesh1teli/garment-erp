@@ -9,7 +9,7 @@ export function jobReadyBalance(job: ProductionJob, date?: string) {
   return { passed, transferred, available: Math.max(0, passed - transferred) };
 }
 
-export function addJobReadyTransfer(jobs: ProductionJob[], jobId: string, draft: Pick<JobReadyTransfer, 'id' | 'date' | 'quantity' | 'remarks' | 'createdAt'>) {
+export function addJobReadyTransfer(jobs: ProductionJob[], jobId: string, draft: Pick<JobReadyTransfer, 'id' | 'date' | 'quantity' | 'remarks' | 'createdAt'> & { owner?: ProductionJob['owner']; party?: string }) {
   const job = jobs.find(row => row.id === jobId);
   if (!job) throw Error('Job card is no longer available.');
   if (job.readyTransfers?.some(entry => entry.id === draft.id)) return jobs;
@@ -18,8 +18,10 @@ export function addJobReadyTransfer(jobs: ProductionJob[], jobId: string, draft:
   if (!draft.date || draft.date < job.date || !Number.isSafeInteger(draft.quantity) || draft.quantity <= 0) throw Error('Select a valid date and positive whole transfer quantity.');
   if ((job.readyTransfers || []).some(entry => entry.date > draft.date)) throw Error('Transfer date must be on or after the latest stock transfer date.');
   if (draft.quantity > jobReadyBalance(job, draft.date).available) throw Error('Transfer quantity exceeds QC-passed garments available on this date.');
-  if (job.owner !== 'common' && !job.party.trim()) throw Error('The job needs a school or customer before stock can be transferred.');
-  const transfer: JobReadyTransfer = { ...draft, colour:job.colour?.trim()||undefined, remarks: draft.remarks.trim(), owner: job.owner, party: job.party, garment: job.garment, gender: job.gender, size: job.size };
+  const targetOwner = job.owner === 'common' && draft.owner ? draft.owner : job.owner;
+  const targetParty = job.owner === 'common' && draft.owner ? (draft.owner === 'common' ? '' : (draft.party || '').trim()) : job.party;
+  if (targetOwner !== 'common' && !targetParty.trim()) throw Error('The job needs a school or customer before stock can be transferred.');
+  const transfer: JobReadyTransfer = { id: draft.id, date: draft.date, quantity: draft.quantity, createdAt: draft.createdAt, colour:job.colour?.trim()||undefined, remarks: draft.remarks.trim(), owner: targetOwner, party: targetParty, garment: job.garment, gender: job.gender, size: job.size };
   return jobs.map(row => row.id === job.id ? { ...row, readyTransfers: [...(row.readyTransfers || []), transfer] } : row);
 }
 

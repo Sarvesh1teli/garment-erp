@@ -15,7 +15,7 @@ export function GarmentSmsAction({referenceType,referenceId,name,phone,format}:{
   const result=await sendSmsViaGateway({...draft,referenceType,referenceId});setSending(false);setNotice(result.message);
   if(result.ok){setStatus('QUEUED');setDraft(null);}
  };
- return <><button type="button" className="outline" disabled={Boolean(status)} onClick={()=>setDraft({recipientName:name,recipientPhone:phone&&phone!=='-'?phone:'',message:format(language),title:referenceId})}><MessageSquare size={14}/>{status?`SMS ${status.toLowerCase().replace(/_/g,' ')}`:'Send SMS'}</button>
+ return <><button type="button" className="outline" onClick={()=>{setNotice('');setDraft({recipientName:name,recipientPhone:phone&&phone!=='-'?phone:'',message:format(language),title:referenceId});}} title={status?`Last SMS: ${status.toLowerCase().replace(/_/g,' ')}`:'Send SMS'}><MessageSquare size={14}/>{status?'Resend SMS':'Send SMS'}</button>
  {notice&&<small role="status">{notice}</small>}
  {draft&&<SmsComposerModal draft={draft} setDraft={setDraft} onClose={()=>setDraft(null)} onSend={send} sending={sending} notice={notice} language={language} onLanguageChange={lang=>{setLanguage(lang);setDraft({...draft,message:format(lang)});}}/>}
  </>;

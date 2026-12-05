@@ -1070,8 +1070,8 @@ export function CustomersSchools({customers,setCustomers,schools,setSchools,stud
             </div>
             <div style={{display:'flex',gap:6,flexWrap:'nowrap',alignItems:'center',marginBottom:4,whiteSpace:'nowrap',overflowX:'auto'}}>
               <button className="primary" style={{whiteSpace:'nowrap',padding:'6px 12px',fontSize:12,background:selectedRowKeys.size>0?'#10b981':undefined,borderColor:selectedRowKeys.size>0?'#059669':undefined}} title={selectedRowKeys.size>0?`Add ready stock for ${selectedRowKeys.size} selected items`:'Add Ready Stock'} onClick={()=>{if(selectedRowKeys.size>0){openMultiAddStockModal()}else{const name=viewSchool.name;setViewSchool(null);lastOpenedSchoolRef.current=null;onNavigate?.('Inventory',{stockView:'ready',party:name,fromSchool:name,fromPage:productionMode?'Production':'Customers & Schools'})}}}><Plus size={14}/> Add Stock{selectedRowKeys.size>0?` (${selectedRowKeys.size})`:''}</button>
-              <button className="primary" style={{background:'#0284c7',borderColor:'#0284c7',whiteSpace:'nowrap',padding:'6px 12px',fontSize:12}} title={selectedRowKeys.size>0?`Deliver stock for ${selectedRowKeys.size} selected items`:'Deliver Stock (Partial/Full)'} onClick={()=>{if(selectedRowKeys.size>0){openMultiDeliverStockModal()}else{openDeliverAllReadyStockModal()}}}><Truck size={14}/> Deliver Stock{selectedRowKeys.size>0?` (${selectedRowKeys.size})`:''}</button>
-              <button className="outline" style={{whiteSpace:'nowrap',padding:'6px 12px',fontSize:12}} title="Collect Payment" onClick={()=>{const name=viewSchool.name;setViewSchool(null);lastOpenedSchoolRef.current=null;onNavigate?.('Billing & Payments',{tab:'school',school:name,fromSchool:name,fromPage:productionMode?'Production':'Customers & Schools'})}}><CreditCard size={14}/> Payment</button>
+              {!productionMode&&<button className="primary" style={{background:'#0284c7',borderColor:'#0284c7',whiteSpace:'nowrap',padding:'6px 12px',fontSize:12}} title={selectedRowKeys.size>0?`Deliver stock for ${selectedRowKeys.size} selected items`:'Deliver Stock (Partial/Full)'} onClick={()=>{if(selectedRowKeys.size>0){openMultiDeliverStockModal()}else{openDeliverAllReadyStockModal()}}}><Truck size={14}/> Deliver Stock{selectedRowKeys.size>0?` (${selectedRowKeys.size})`:''}</button>}
+              {!productionMode&&<button className="outline" style={{whiteSpace:'nowrap',padding:'6px 12px',fontSize:12}} title="Collect Payment" onClick={()=>{const name=viewSchool.name;setViewSchool(null);lastOpenedSchoolRef.current=null;onNavigate?.('Billing & Payments',{tab:'school',school:name,fromSchool:name,fromPage:productionMode?'Production':'Customers & Schools'})}}><CreditCard size={14}/> Payment</button>}
               <button className="outline" style={{whiteSpace:'nowrap',padding:'6px 12px',fontSize:12}} title="Send SMS" onClick={()=>openProductionSms(viewSchool)}><MessageSquare size={14}/> SMS</button>
             </div>
           </div>
@@ -1180,6 +1180,7 @@ export function CustomersSchools({customers,setCustomers,schools,setSchools,stud
                       <strong style={{fontSize:15,margin:0}}>{totalRemainingRequired} Pcs</strong>
                     </div>
                   </div>
+                  {!productionMode&&<>
                   <div
                     className="metric"
                     style={{padding:'6px 10px',gap:8,minHeight:48,alignItems:'center',cursor:'pointer',userSelect:'none',transition:'transform 0.1s, box-shadow 0.1s'}}
@@ -1242,6 +1243,7 @@ export function CustomersSchools({customers,setCustomers,schools,setSchools,stud
                       </strong>
                     </div>
                   </div>
+                  </>}
                 </div>
               );
             })()}
