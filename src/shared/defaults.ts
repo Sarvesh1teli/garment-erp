@@ -1,7 +1,8 @@
-import type { AdvanceEntry, Assignment, AttendanceEntry, Employee, GarmentPrice, SalaryPayment, School, Student, WorkEntry, WorkType } from './types';
+import type { AdvanceEntry, Assignment, AttendanceEntry, Employee, GarmentPrice, GarmentUnitSettings, SalaryPayment, School, Student, WorkEntry, WorkType } from './types';
 import type { CompanySettings, ModuleSettings } from '../modules/settings/SettingsPage';
 
 export const defaultCompanySettings:CompanySettings={name:'ThreadFlow Garments',gst:'',address:'',phone:'',logo:''};
+export const defaultGarmentUnitSettings:GarmentUnitSettings={enabled:false,units:['Unit 1','Unit 2']};
 export const defaultModuleSettings:ModuleSettings={'Dashboard':true,'Customers & Schools':true,'Measurements':true,'Production':false,'Staff Management':true,'Work Assignment':true,'Work Calculation / Wages':true,'Attendance':true,'Inventory':true,'Billing & Payments':true,'Expenses':true,'Delivery':true,'Reports':true,'Settings':true};
 export const workers:string[][]=[];
 export const defaultCustomers:string[][]=[];

@@ -17,6 +17,7 @@ type StaffWorkPaySummaryProps = {
   attendance?: AttendanceEntry[];
   overtimeEntries?: OvertimeEntry[];
   company: CompanySettings;
+  unitLabel?: string;
   employeeId: string;
   from: string;
   to: string;
@@ -40,6 +41,7 @@ export function StaffWorkPaySummary({
   attendance = [],
   overtimeEntries = [],
   company,
+  unitLabel,
   employeeId,
   from,
   to,
@@ -106,8 +108,8 @@ export function StaffWorkPaySummary({
       }
 
       const totalAdv = advances.filter(a => a.employeeId === emp.id && (!to || a.date <= to)).reduce((s, a) => s + a.amount, 0);
-      const prevRecovered = salaryHistory.filter(s => s.employeeId === emp.id && (!from || s.to < from)).reduce((s, p) => s + (p.recover || 0), 0);
-      const pendingAdvance = Math.max(0, totalAdv - prevRecovered);
+      const totalRecovered = salaryHistory.filter(s => s.employeeId === emp.id && (!to || s.to <= to || s.paidDate <= to)).reduce((s, p) => s + (p.recover || 0), 0);
+      const pendingAdvance = Math.max(0, totalAdv - totalRecovered);
       const alreadyPaid = salaryHistory
         .filter(s => s.employeeId === emp.id && (!to || s.from <= to) && (!from || s.to >= from))
         .reduce((s, p) => s + (p.netPayable || 0), 0);
@@ -478,7 +480,7 @@ export function StaffWorkPaySummary({
             <div className="advance-action-menu" style={{ position: 'fixed', top: actionMenu.top, left: actionMenu.left, right: 'auto', minWidth: 210 }} onClick={e => e.stopPropagation()}>
               {menuSlip && <button type="button" onClick={() => { setActionMenu(null); onViewSlip?.(menuSlip); }}><Printer size={13} /> View / Print Slip ({menuSlip.id})</button>}
               {onSendSms && <button type="button" onClick={() => { const id = actionMenu.empId; setActionMenu(null); onSendSms(id, menuSlip, menuRow ? { gross: menuRow.earned, advance: menuRow.pendingAdvance, alreadyPaid: menuRow.alreadyPaid, payable: menuRow.payable } : undefined); }}><MessageSquare size={13} /> Send SMS</button>}
-              <button type="button" onClick={() => { const id = actionMenu.empId; setActionMenu(null); onShowSalary ? onShowSalary(id) : setDetailEmployeeId(id); }}><Calculator size={13} /> Show Salary</button>
+              {onShowSalary && <button type="button" onClick={() => { const id = actionMenu.empId; setActionMenu(null); onShowSalary(id); }}><Calculator size={13} /> Show Salary</button>}
               {!menuPaid && <button type="button" onClick={() => { const id = actionMenu.empId; setActionMenu(null); onPaySalary ? onPaySalary(id) : setDetailEmployeeId(id); }}><WalletCards size={13} /> Pay Salary</button>}
               <button type="button" onClick={() => { const id = actionMenu.empId; setActionMenu(null); if (onPrintBreakdown) onPrintBreakdown(id, true); else { setModalWithRate(true); setDetailEmployeeId(id); } }}><Printer size={13} /> Print Breakdown (With Rate)</button>
               <button type="button" onClick={() => { const id = actionMenu.empId; setActionMenu(null); if (onPrintBreakdown) onPrintBreakdown(id, false); else { setModalWithRate(false); setDetailEmployeeId(id); } }}><Printer size={13} /> Print Breakdown (No Rate)</button>
@@ -585,7 +587,7 @@ export function StaffWorkPaySummary({
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                     {company.logo && <img src={company.logo} alt="Garment logo" style={{ width: 42, height: 42, objectFit: 'contain', borderRadius: 6 }} />}
                     <div>
-                      <h3 style={{ margin: 0, fontSize: 17, color: '#0f172a' }}>{company.name || 'Shree Guru Garments'} — Staff Payout Summary</h3>
+                      <h3 style={{ margin: 0, fontSize: 17, color: '#0f172a' }}>{unitLabel || company.name || 'Shree Guru Garments'} — Staff Payout Summary</h3>
                       <p style={{ margin: '3px 0 0', fontSize: 12, color: '#475569' }}>
                         Period: {from || 'Start'} to {to || 'Today'} · Filter: {singleRow ? singleRow.emp.name : 'All Staff'}
                       </p>

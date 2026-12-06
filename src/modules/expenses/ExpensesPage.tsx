@@ -4,20 +4,26 @@ import { PurchaseHistory } from '../../shared/PurchaseViews';
 import { useCommerce, useCommerceState } from '../../shared/CommerceContext';
 import { useEffect, useState } from 'react';
 import { Eye, ListPlus, Pencil, Plus, Save, Trash2, Users, WalletCards } from 'lucide-react';
-import { Table } from '../../shared/ui';
+import { Stats, Table } from '../../shared/ui';
 import { money, useStoredState } from '../../shared/utils';
+import type { GarmentUnitSettings } from '../../shared/types';
+import { defaultGarmentUnitSettings } from '../../shared/defaults';
+import { AttachmentPreviewModal, readAndCompressAttachment, type AttachmentData } from '../../shared/attachmentUtils';
 
 type ExpenseTab='vendors'|'expenses'|'categories'|'purchases';
 export type VendorRow=[string,string,string,string,string,string];
-export type ExpenseRow=[string,string,string,string,string,string,string,string,string];
+export type ExpenseRow=[string,string,string,string,string,string,string,string,string]|[string,string,string,string,string,string,string,string,string,string]|[string,string,string,string,string,string,string,string,string,string,string]|[string,string,string,string,string,string,string,string,string,string,string,string,string];
 export type CategoryRow=[string,string,string];
 
 export const defaultVendors:VendorRow[]=[];
 export const defaultExpenses:ExpenseRow[]=[];
 export const defaultCategories:CategoryRow[]=[['CAT-001','Material Purchase','Fabric and garment materials'],['CAT-002','Accessories Purchase','Buttons, zip, thread and accessories'],['CAT-003','Staff Refreshments','Tea, snacks and staff refreshments'],['CAT-004','Transport / Diesel','Delivery fuel and transport charges'],['CAT-005','Electricity','Electricity and utility charges'],['CAT-006','Shop Rent','Shop, office or factory rent'],['CAT-007','Repairs & Maintenance','Machine and premises maintenance'],['CAT-008','Office Expenses','Printing, stationery and administration'],['CAT-009','Other Expense','Other business expenses']];
 
-export function ExpensesPage(){
+export function ExpensesPage({unitSettings=defaultGarmentUnitSettings}:{unitSettings?:GarmentUnitSettings}={}){
   const commerce=useCommerce();
+  const multiUnit=Boolean(unitSettings.enabled&&unitSettings.units.length>0);
+  const unitOptions=unitSettings.units||[];
+  const [expenseUnit,setExpenseUnit]=useState('');
   const [categoryNotice,setCategoryNotice]=useState('');
   const [categoryToDelete,setCategoryToDelete]=useState<CategoryRow|null>(null);
   const [expenseAction,setExpenseAction]=useState<string|null>(null);
@@ -49,7 +55,9 @@ export function ExpensesPage(){
   const [categories,setCategories]=useStoredState<CategoryRow[]>('garment-expense-categories',defaultCategories);
   const [vendorForm,setVendorForm]=useState({name:'',type:'Dress Supply',contact:'',phone:'',gst:''});
   const [categoryForm,setCategoryForm]=useState({code:'',name:'',description:''});
-  const [expenseForm,setExpenseForm]=useState({vendor:'',paidTo:'',year:(()=>{const now=new Date();const y=now.getFullYear();return `${y}-${String((y+1)%100).padStart(2,'0')}`})(),type:categories[0]?.[1]||'',description:'',date:new Date().toISOString().slice(0,10),amount:0,mode:'Cash',bill:''});
+  const [expenseForm,setExpenseForm]=useState({vendor:'',paidTo:'',year:(()=>{const now=new Date();const y=now.getFullYear();return `${y}-${String((y+1)%100).padStart(2,'0')}`})(),type:categories[0]?.[1]||'',description:'',date:new Date().toISOString().slice(0,10),amount:0,mode:'Cash',bill:'',unit:'',billFile:'',billFileName:''});
+  const [expenseFileError,setExpenseFileError]=useState('');
+  const [previewExpenseFile,setPreviewExpenseFile]=useState<AttachmentData|null>(null);
 
   useEffect(()=>{if(!categories.some(category=>category[1]===expenseForm.type))setExpenseForm(current=>({...current,type:categories[0]?.[1]||''}))},[categories,expenseForm.type]);
 
@@ -152,13 +160,23 @@ export function ExpensesPage(){
   const addExpense=()=>{
     if(expenseForm.amount<=0||!expenseForm.type)return;
     const paidLabel=expenseForm.vendor||expenseForm.paidTo||'-';
+    const unitVal=multiUnit?(expenseForm.unit||''):'';
+    const hasFile=Boolean(expenseForm.billFile);
     if(editExpenseId){
-      setExpenses(current=>current.map(row=>row[0]===editExpenseId?[row[0],paidLabel,expenseForm.year,expenseForm.type,expenseForm.description||'-',expenseForm.date,money(expenseForm.amount),expenseForm.mode,expenseForm.bill||'-']:row));
+      setExpenses(current=>current.map(row=>{
+        if(row[0]!==editExpenseId)return row;
+        const resolvedUnit=multiUnit?unitVal:(row[10]||'');
+        if(hasFile)return [row[0],paidLabel,expenseForm.year,expenseForm.type,expenseForm.description||'-',expenseForm.date,money(expenseForm.amount),expenseForm.mode,expenseForm.bill||'-',row[9]||'',resolvedUnit,expenseForm.billFile,expenseForm.billFileName||'attachment'];
+        return resolvedUnit?[row[0],paidLabel,expenseForm.year,expenseForm.type,expenseForm.description||'-',expenseForm.date,money(expenseForm.amount),expenseForm.mode,expenseForm.bill||'-',row[9]||'',resolvedUnit]:[row[0],paidLabel,expenseForm.year,expenseForm.type,expenseForm.description||'-',expenseForm.date,money(expenseForm.amount),expenseForm.mode,expenseForm.bill||'-'];
+      }));
       setEditExpenseId(null);
     }else{
-      setExpenses(current=>[[`EXP-${String(Math.max(current.reduce((max,row)=>Math.max(max,Number(/^EXP-(\d+)$/.exec(row[0])?.[1]||0)),0),...Array.from(expenseNumbers.values()).map(Number))+1).padStart(6,'0')}`,paidLabel,expenseForm.year,expenseForm.type,expenseForm.description||'-',expenseForm.date,money(expenseForm.amount),expenseForm.mode,expenseForm.bill||'-'],...current]);
+      const nextId=`EXP-${String(Math.max(expenses.reduce((max,row)=>Math.max(max,Number(/^EXP-(\d+)$/.exec(row[0])?.[1]||0)),0),...Array.from(expenseNumbers.values()).map(Number))+1).padStart(6,'0')}`;
+      const newRow:ExpenseRow=hasFile?[nextId,paidLabel,expenseForm.year,expenseForm.type,expenseForm.description||'-',expenseForm.date,money(expenseForm.amount),expenseForm.mode,expenseForm.bill||'-','',unitVal,expenseForm.billFile,expenseForm.billFileName||'attachment']:unitVal?[nextId,paidLabel,expenseForm.year,expenseForm.type,expenseForm.description||'-',expenseForm.date,money(expenseForm.amount),expenseForm.mode,expenseForm.bill||'-','',unitVal]:[nextId,paidLabel,expenseForm.year,expenseForm.type,expenseForm.description||'-',expenseForm.date,money(expenseForm.amount),expenseForm.mode,expenseForm.bill||'-'];
+      setExpenses(current=>[newRow,...current]);
     }
-    setExpenseForm({...expenseForm,amount:0,description:'',bill:'',paidTo:''});
+    setExpenseForm({...expenseForm,amount:0,description:'',bill:'',paidTo:'',billFile:'',billFileName:''});
+    setExpenseFileError('');
     setShowExpenseForm(false);
   };
   const startEditExpense=(row:ExpenseRow)=>{
@@ -169,7 +187,8 @@ export function ExpensesPage(){
     const amt=Number((row[6].match(/-?\d[\d,]*(?:\.\d+)?/)?.[0]||'0').replace(/,/g,''));
     const isVendor=vendors.some(v=>v[1]===row[1]);
     setEditExpenseId(row[0]);
-    setExpenseForm({vendor:isVendor?row[1]:'',paidTo:isVendor?'':(row[1]==='-'?'':row[1]),year:row[2],type:row[3],description:row[4]==='-'?'':row[4],date:row[5],amount:amt,mode:row[7],bill:row[8]==='-'?'':row[8]});
+    setExpenseFileError('');
+    setExpenseForm({vendor:isVendor?row[1]:'',paidTo:isVendor?'':(row[1]==='-'?'':row[1]),year:row[2],type:row[3],description:row[4]==='-'?'':row[4],date:row[5],amount:amt,mode:row[7],bill:row[8]==='-'?'':row[8],unit:row[10]||'',billFile:row[11]||'',billFileName:row[12]||''});
     setShowExpenseForm(true);
   };
   const requestDeleteExpense=(row:ExpenseRow)=>{
@@ -187,7 +206,17 @@ export function ExpensesPage(){
   };
   const expenseNumbers=expenseDisplayNumbers(expenses);
   const filteredVendors=vendors.filter(row=>(!vendorFilter||row[1].toLowerCase().includes(vendorFilter.trim().toLowerCase()))&&(!vendorTypeFilter||row[2]===vendorTypeFilter));
-  const filteredExpenses=expenses.filter(row=>(!expenseVendor||row[1]===expenseVendor)&&(!expenseCategory||row[3]===expenseCategory)&&(!expenseSearch||[expenseNumbers.get(row[0]),...row.slice(1,9)].join(' ').toLowerCase().includes(expenseSearch.toLowerCase())));
+  const filteredExpenses=expenses.filter(row=>{
+    if(expenseVendor&&row[1]!==expenseVendor)return false;
+    if(expenseCategory&&row[3]!==expenseCategory)return false;
+    if(multiUnit&&expenseUnit){
+      if(expenseUnit==='__common__'){if(row[10])return false;}
+      else if(row[10]!==expenseUnit)return false;
+    }
+    if(expenseSearch&&![expenseNumbers.get(row[0]),...row.slice(1,9),row[10]||''].join(' ').toLowerCase().includes(expenseSearch.toLowerCase()))return false;
+    return true;
+  });
+  const filteredExpenseTotal=filteredExpenses.reduce((sum,row)=>sum+Number((String(row[6]||'').match(/-?\d[\d,]*(?:\.\d+)?/)?.[0]||'0').replace(/,/g,'')),0);
   const filteredCategories=categories.filter(row=>!categorySearch||row.join(' ').toLowerCase().includes(categorySearch.trim().toLowerCase()));
   const categoryOptions=categories.map(category=><option key={category[0]} value={category[1]}>{category[1]}</option>);
 
@@ -222,12 +251,17 @@ export function ExpensesPage(){
     {tab==='expenses'&&<>
       <div className="filterbar salary-filter">
         <label>Search<input value={expenseSearch} onChange={event=>setExpenseSearch(event.target.value)} placeholder="Expense, vendor, bill no"/></label>
+        {multiUnit&&<label>Garment Unit<select value={expenseUnit} onChange={event=>setExpenseUnit(event.target.value)}><option value="">All Units</option>{unitOptions.map(u=><option key={u} value={u}>{u}</option>)}<option value="__common__">Common / Shared</option></select></label>}
         <label>Vendor<select value={expenseVendor} onChange={event=>setExpenseVendor(event.target.value)}><option value="">All vendors</option>{Array.from(new Set(expenses.map(row=>row[1]))).sort().map(name=><option key={name}>{name}</option>)}</select></label>
         <label>Expense category<select value={expenseCategory} onChange={event=>setExpenseCategory(event.target.value)}><option value="">All</option>{categoryOptions}</select></label>
-        <button type="button" className="outline" onClick={()=>{setExpenseSearch('');setExpenseVendor('');setExpenseCategory('');}}>Clear Filters</button>
-        <button type="button" className="primary" onClick={()=>{setEditExpenseId(null);setExpenseForm({vendor:'',paidTo:'',year:expenseForm.year,type:categories[0]?.[1]||'',description:'',date:new Date().toISOString().slice(0,10),amount:0,mode:'Cash',bill:''});setShowExpenseForm(true);}}><Plus size={16}/> Add expense</button>
+        <button type="button" className="outline" onClick={()=>{setExpenseSearch('');setExpenseVendor('');setExpenseCategory('');setExpenseUnit('');}}>Clear Filters</button>
+        <button type="button" className="primary" onClick={()=>{setEditExpenseId(null);setExpenseFileError('');setExpenseForm({vendor:'',paidTo:'',year:expenseForm.year,type:categories[0]?.[1]||'',description:'',date:new Date().toISOString().slice(0,10),amount:0,mode:'Cash',bill:'',unit:multiUnit?(expenseUnit&&expenseUnit!=='__common__'?expenseUnit:(unitOptions[0]||'')):'',billFile:'',billFileName:''});setShowExpenseForm(true);}}><Plus size={16}/> Add expense</button>
       </div>
-      <Table paged sortable title="Expense list" copy="Vendor-wise and daily expenses" headers={['EXP CODE','VENDOR / PAID TO','YEAR','TYPE','DESCRIPTION','DATE','AMOUNT','MODE','BILL NO']} rows={filteredExpenses.map(row=>[expenseNumbers.get(row[0])!,...row.slice(1,9)])} actions={cells=>{
+      <Stats values={[
+        ['Expense Entries',String(filteredExpenses.length),expenseUnit==='__common__'?'Common / Shared':expenseUnit||'all units'],
+        ['Total Expenses',money(filteredExpenseTotal),expenseUnit==='__common__'?'Common / Shared':expenseUnit||'filtered total'],
+      ]}/>
+      <Table paged sortable title="Expense list" copy="Vendor-wise and daily expenses" headers={multiUnit?['EXP CODE','VENDOR / PAID TO','UNIT','YEAR','TYPE','DESCRIPTION','DATE','AMOUNT','MODE','BILL NO']:['EXP CODE','VENDOR / PAID TO','YEAR','TYPE','DESCRIPTION','DATE','AMOUNT','MODE','BILL NO']} rows={filteredExpenses.map(row=>multiUnit?[expenseNumbers.get(row[0])!,row[1],row[10]||'Common',...row.slice(2,9)]:[expenseNumbers.get(row[0])!,...row.slice(1,9)])} actions={cells=>{
         const row=filteredExpenses.find(item=>(expenseNumbers.get(item[0])||item[0])===cells[0]);
         if(!row)return null;
         return <div className="advance-actions">
@@ -235,8 +269,9 @@ export function ExpensesPage(){
           {expenseAction===row[0]&&createPortal(<div className="advance-menu-backdrop" onClick={()=>setExpenseAction(null)}><div className="advance-action-menu" style={{position:'fixed',top:expenseMenuPos.top,left:expenseMenuPos.left,right:'auto'}} onClick={event=>event.stopPropagation()}><button type="button" onClick={()=>{setExpenseAction(null);setViewExpense(row)}}><Eye size={13}/> View</button><button type="button" onClick={()=>{setExpenseAction(null);startEditExpense(row)}}><Pencil size={13}/> Edit</button><button type="button" onClick={()=>{setExpenseAction(null);requestDeleteExpense(row)}}><Trash2 size={13}/> Delete</button></div></div>,document.body)}
         </div>;
       }}/>
-      {showExpenseForm&&createPortal(<div className="stock-modal-overlay expenses-modal-overlay"><article className="card measurement-form entry-modal" role="dialog" aria-modal="true" aria-label={editExpenseId?'Edit expense':'Add expense'} onClick={e=>e.stopPropagation()}><div className="form-title"><div><h2>{editExpenseId?'Edit expense':'Add expense'}</h2><p>Select category from Category Head and add the expense amount.</p></div><button type="button" className="outline" onClick={()=>{setShowExpenseForm(false);setEditExpenseId(null)}}>Close</button></div><div className="form-grid"><label>Date<input type="date" value={expenseForm.date} onChange={e=>setExpenseForm({...expenseForm,date:e.target.value})}/></label><label>Expense category<select value={expenseForm.type} onChange={e=>setExpenseForm({...expenseForm,type:e.target.value})}>{categoryOptions}</select></label><label>Vendor optional<select value={expenseForm.vendor} onChange={e=>setExpenseForm({...expenseForm,vendor:e.target.value})}><option value="">No vendor</option>{vendors.map(v=><option key={v[0]}>{v[1]}</option>)}</select></label><label>Paid to / Person<input value={expenseForm.paidTo} onChange={e=>setExpenseForm({...expenseForm,paidTo:e.target.value})} placeholder="Optional"/></label><label>Amount<input type="number" min="0" value={expenseForm.amount||''} placeholder="0" onChange={e=>setExpenseForm({...expenseForm,amount:Number(e.target.value)||0})}/></label><label>Payment mode<select value={expenseForm.mode} onChange={e=>setExpenseForm({...expenseForm,mode:e.target.value})}><option>Cash</option><option>UPI</option><option>Bank</option></select></label><label>Year<input value={expenseForm.year} onChange={e=>setExpenseForm({...expenseForm,year:e.target.value})}/></label><label>Bill No<input value={expenseForm.bill} onChange={e=>setExpenseForm({...expenseForm,bill:e.target.value})} placeholder="Optional"/></label><label className="wide">Remarks / Description<input value={expenseForm.description} onChange={e=>setExpenseForm({...expenseForm,description:e.target.value})} placeholder="Example: tea for staff, diesel for delivery"/></label></div><div className="form-actions"><button type="button" className="outline" onClick={()=>{setShowExpenseForm(false);setEditExpenseId(null)}}>Cancel</button><button type="button" className="primary" onClick={addExpense}><Save size={16}/> {editExpenseId?'Update expense':'Save expense'}</button></div></article></div>,document.body)}
-      {viewExpense&&createPortal(<div className="stock-modal-overlay expenses-modal-overlay" onClick={()=>setViewExpense(null)}><div className="card detail-modal" onClick={e=>e.stopPropagation()}><div className="cardhead"><div><h2>Expense {expenseNumbers.get(viewExpense[0])||viewExpense[0]}</h2><p>{viewExpense[3]} · {viewExpense[5]}</p></div><button type="button" className="outline" onClick={()=>setViewExpense(null)}>Close</button></div><div className="detail-grid"><div><span>Vendor / Paid to</span><strong>{viewExpense[1]}</strong></div><div><span>Year</span><strong>{viewExpense[2]}</strong></div><div><span>Category</span><strong>{viewExpense[3]}</strong></div><div><span>Date</span><strong>{viewExpense[5]}</strong></div><div><span>Amount</span><strong>{viewExpense[6]}</strong></div><div><span>Mode</span><strong>{viewExpense[7]}</strong></div><div><span>Bill No</span><strong>{viewExpense[8]}</strong></div><div><span>Description</span><strong>{viewExpense[4]}</strong></div></div></div></div>,document.body)}
+      {showExpenseForm&&createPortal(<div className="stock-modal-overlay expenses-modal-overlay"><article className="card measurement-form entry-modal" role="dialog" aria-modal="true" aria-label={editExpenseId?'Edit expense':'Add expense'} onClick={e=>e.stopPropagation()}><div className="form-title"><div><h2>{editExpenseId?'Edit expense':'Add expense'}</h2><p>Select category from Category Head and add the expense amount.</p></div><button type="button" className="outline" onClick={()=>{setShowExpenseForm(false);setEditExpenseId(null)}}>Close</button></div><div className="form-grid"><label>Date<input type="date" value={expenseForm.date} onChange={e=>setExpenseForm({...expenseForm,date:e.target.value})}/></label>{multiUnit&&<label>Garment Unit<select value={expenseForm.unit} onChange={e=>setExpenseForm({...expenseForm,unit:e.target.value})}><option value="">Common / Shared</option>{unitOptions.map(u=><option key={u} value={u}>{u}</option>)}</select></label>}<label>Expense category<select value={expenseForm.type} onChange={e=>setExpenseForm({...expenseForm,type:e.target.value})}>{categoryOptions}</select></label><label>Vendor optional<select value={expenseForm.vendor} onChange={e=>setExpenseForm({...expenseForm,vendor:e.target.value})}><option value="">No vendor</option>{vendors.map(v=><option key={v[0]}>{v[1]}</option>)}</select></label><label>Paid to / Person<input value={expenseForm.paidTo} onChange={e=>setExpenseForm({...expenseForm,paidTo:e.target.value})} placeholder="Optional"/></label><label>Amount<input type="number" min="0" value={expenseForm.amount||''} placeholder="0" onChange={e=>setExpenseForm({...expenseForm,amount:Number(e.target.value)||0})}/></label><label>Payment mode<select value={expenseForm.mode} onChange={e=>setExpenseForm({...expenseForm,mode:e.target.value})}><option>Cash</option><option>UPI</option><option>Bank</option></select></label><label>Year<input value={expenseForm.year} onChange={e=>setExpenseForm({...expenseForm,year:e.target.value})}/></label><label>Bill No<input value={expenseForm.bill} onChange={e=>setExpenseForm({...expenseForm,bill:e.target.value})} placeholder="Optional"/></label><label>Bill / Payment Proof (optional)<input type="file" accept="image/*,.pdf" onChange={async event=>{const f=event.target.files?.[0];event.target.value='';if(!f)return;try{const att=await readAndCompressAttachment(f);setExpenseForm(cur=>({...cur,billFile:att.dataUrl,billFileName:att.name}));setExpenseFileError('');}catch(err){setExpenseFileError(err instanceof Error?err.message:'Unable to attach file.');}}}/>{expenseForm.billFileName&&<small style={{display:'flex',alignItems:'center',gap:8,marginTop:4,color:'#15803d'}}>{expenseForm.billFileName} <button type="button" className="outline mini-action" onClick={()=>setExpenseForm(cur=>({...cur,billFile:'',billFileName:''}))}>Remove</button></small>}</label><label className="wide">Remarks / Description<input value={expenseForm.description} onChange={e=>setExpenseForm({...expenseForm,description:e.target.value})} placeholder="Example: tea for staff, diesel for delivery"/></label></div>{expenseFileError&&<p role="alert" className="stock-form-error">{expenseFileError}</p>}<div className="form-actions"><button type="button" className="outline" onClick={()=>{setShowExpenseForm(false);setEditExpenseId(null)}}>Cancel</button><button type="button" className="primary" onClick={addExpense}><Save size={16}/> {editExpenseId?'Update expense':'Save expense'}</button></div></article></div>,document.body)}
+      {viewExpense&&createPortal(<div className="stock-modal-overlay expenses-modal-overlay" onClick={()=>setViewExpense(null)}><div className="card detail-modal" onClick={e=>e.stopPropagation()}><div className="cardhead"><div><h2>Expense {expenseNumbers.get(viewExpense[0])||viewExpense[0]}</h2><p>{viewExpense[3]} · {viewExpense[5]}</p></div><button type="button" className="outline" onClick={()=>setViewExpense(null)}>Close</button></div><div className="detail-grid"><div><span>Vendor / Paid to</span><strong>{viewExpense[1]}</strong></div>{multiUnit&&<div><span>Garment Unit</span><strong>{viewExpense[10]||'Common / Shared'}</strong></div>}<div><span>Year</span><strong>{viewExpense[2]}</strong></div><div><span>Category</span><strong>{viewExpense[3]}</strong></div><div><span>Date</span><strong>{viewExpense[5]}</strong></div><div><span>Amount</span><strong>{viewExpense[6]}</strong></div><div><span>Mode</span><strong>{viewExpense[7]}</strong></div><div><span>Bill No</span><strong>{viewExpense[8]}</strong></div><div><span>Description</span><strong>{viewExpense[4]}</strong></div>{viewExpense[11]&&<div><span>Attachment</span><button type="button" className="outline mini-action" style={{marginTop:4}} onClick={()=>setPreviewExpenseFile({name:viewExpense[12]||`${expenseNumbers.get(viewExpense[0])||viewExpense[0]}-bill`,dataUrl:viewExpense[11]!})}>View Bill / Proof</button></div>}</div></div></div>,document.body)}
+      <AttachmentPreviewModal file={previewExpenseFile} onClose={()=>setPreviewExpenseFile(null)}/>
     </>}
     {tab==='categories'&&<>
       <div className="filterbar salary-filter">

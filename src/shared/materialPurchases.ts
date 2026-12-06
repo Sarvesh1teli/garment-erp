@@ -1,7 +1,7 @@
 import { materialKey, moveMaterialStock, type MaterialRow } from './materialStock';
 import { currentFinancialYear } from './financialYear';
 
-export type PurchasePayment={id:string;date:string;amount:number;mode:string;expenseId?:string;expenseNumber?:string};
+export type PurchasePayment={id:string;date:string;amount:number;mode:string;expenseId?:string;expenseNumber?:string;proofFile?:string;proofFileName?:string};
 export function purchaseExpenseNumbers(purchases:MaterialPurchase[]){
   const numbers=new Map<string,string>();
   const payments=purchases.slice().sort((a,b)=>a.number.localeCompare(b.number)).flatMap(row=>row.payments).filter(row=>!row.expenseId);
@@ -14,7 +14,7 @@ export function purchaseExpenseNumbers(purchases:MaterialPurchase[]){
   }
   return numbers;
 }
-export type MaterialPurchase={id:string;number:string;date:string;item:string;subcategory:string;unit:string;quantity:number;packUnit?:string;packQuantity?:number;packRate?:number;vendorId:string;vendor:string;rate:number;total:number;bill:string;remarks:string;payments:PurchasePayment[];rateChanges?:{at:string;before:number;after:number;reason:string}[]};
+export type MaterialPurchase={id:string;number:string;date:string;item:string;subcategory:string;unit:string;quantity:number;packUnit?:string;packQuantity?:number;packRate?:number;vendorId:string;vendor:string;rate:number;total:number;bill:string;billFile?:string;billFileName?:string;remarks:string;payments:PurchasePayment[];rateChanges?:{at:string;before:number;after:number;reason:string}[]};
 export function correctPurchaseRate(purchase:MaterialPurchase,rate:number,reason:string){
   if(!Number.isFinite(rate)||rate<=0||Math.abs(rate*100-Math.round(rate*100))>0.000001)throw Error('Enter a positive rate with up to two decimals.');
   if(!reason.trim())throw Error('Enter a reason for this rate correction.');

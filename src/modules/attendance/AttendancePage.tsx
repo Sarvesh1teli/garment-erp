@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { Calendar, CalendarCheck, CalendarX, CheckCircle2, FileText, Printer, UserCheck, XCircle } from 'lucide-react';
-import type { AttendanceEntry, AttendanceStatus, Employee } from '../../shared/types';
+import type { AttendanceEntry, AttendanceStatus, Employee, GarmentUnitSettings } from '../../shared/types';
+import { defaultGarmentUnitSettings } from '../../shared/defaults';
 import type { CompanySettings } from '../settings/SettingsPage';
 import { PrintPreview, SalaryPrintFooter, SalaryPrintHeader, Stats, Table } from '../../shared/ui';
 
@@ -9,6 +10,7 @@ type AttendancePageProps = {
   attendance: AttendanceEntry[];
   setAttendance: Dispatch<SetStateAction<AttendanceEntry[]>>;
   company: CompanySettings;
+  unitSettings?: GarmentUnitSettings;
 };
 
 const todayDate = () => new Date().toISOString().slice(0, 10);
@@ -18,7 +20,9 @@ const MONTHS = [
   'July', 'August', 'September', 'October', 'November', 'December'
 ];
 
-export function AttendancePage({ employees, attendance, setAttendance, company }: AttendancePageProps) {
+export function AttendancePage({ employees, attendance, setAttendance, company, unitSettings = defaultGarmentUnitSettings }: AttendancePageProps) {
+  const multiUnit = Boolean(unitSettings.enabled && unitSettings.units.length > 0);
+  const [unitFilter, setUnitFilter] = useState('All');
   const [tab, setTab] = useState<'mark' | 'register' | 'reports'>('mark');
   const [markDate, setMarkDate] = useState(todayDate);
   const [dailyDraft, setDailyDraft] = useState<Record<string, { status: AttendanceStatus | ''; remarks: string }>>({});
@@ -43,11 +47,15 @@ export function AttendancePage({ employees, attendance, setAttendance, company }
       const nameKey = String(e.name || '').trim().toLowerCase();
       if (!idKey || seenId.has(idKey)) return false;
       if (nameKey && seenName.has(nameKey)) return false;
+      if (multiUnit && unitFilter !== 'All') {
+        if (unitFilter === '__unassigned__') { if (e.unit) return false; }
+        else if (e.unit !== unitFilter) return false;
+      }
       seenId.add(idKey);
       if (nameKey) seenName.add(nameKey);
       return true;
     });
-  }, [employees]);
+  }, [employees, multiUnit, unitFilter]);
 
   const activeEmployees = useMemo(() => uniqueEmployees.filter(e => e.status === 'Active'), [uniqueEmployees]);
 
@@ -376,7 +384,7 @@ export function AttendancePage({ employees, attendance, setAttendance, company }
       {/* Tab 1: Daily Marking */}
       {tab === 'mark' && (
         <>
-          <div className="filterbar salary-filter compact-wage-filter" style={{ flexWrap: 'wrap', gap: '10px' }}>
+          <div className="filterbar salary-filter compact-wage-filter" style={{ flexWrap: 'nowrap', gap: '10px', alignItems: 'flex-end', overflowX: 'auto' }}>
             <label>
               Attendance Date
               <input type="date" value={markDate} onChange={e => setMarkDate(e.target.value)} />
@@ -388,6 +396,16 @@ export function AttendancePage({ employees, attendance, setAttendance, company }
                 {activeEmployees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
               </select>
             </label>
+            {multiUnit && (
+              <label>
+                Garment Unit
+                <select value={unitFilter} onChange={e => { setUnitFilter(e.target.value); setDailyStaffFilter('All'); setSelectedEmployeeId('All'); setDailyPage(1); }}>
+                  <option value="All">All Units</option>
+                  {unitSettings.units.map(u => <option key={u} value={u}>{u}</option>)}
+                  <option value="__unassigned__">Unassigned</option>
+                </select>
+              </label>
+            )}
             {isSunday && (
               <span style={{ background: '#e0f2fe', color: '#0284c7', padding: '6px 12px', borderRadius: '6px', fontSize: '12px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                 📅 Sunday / Weekend (Staff working today can be marked Present)

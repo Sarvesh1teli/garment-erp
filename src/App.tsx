@@ -23,7 +23,7 @@ import { WagePage } from './modules/wages/WagePage';
 import { AttendancePage } from './modules/attendance/AttendancePage';
 import { SchoolOrdersPage } from './modules/network/SchoolOrdersPage';
 import { GatewaySettingsPage } from './modules/settings/GatewaySettingsPage';
-import { defaultAdvances, defaultAssignments, defaultAttendance, defaultCompanySettings, defaultCustomers, defaultGarmentPrices, defaultModuleSettings, defaultSalaryHistory, defaultSchools, defaultStudents, defaultWorkEntries, defaultWorkTypes, employees } from './shared/defaults';
+import { defaultAdvances, defaultAssignments, defaultAttendance, defaultCompanySettings, defaultCustomers, defaultGarmentPrices, defaultGarmentUnitSettings, defaultModuleSettings, defaultSalaryHistory, defaultSchools, defaultStudents, defaultWorkEntries, defaultWorkTypes, employees } from './shared/defaults';
 import type { AdvanceEntry, Assignment, AttendanceEntry, Employee, GarmentPrice, SalaryPayment, School, Student, WorkEntry, WorkType } from './shared/types';
 import { Placeholder } from './shared/ui';
 import { useStoredState } from './shared/utils';
@@ -105,6 +105,7 @@ function AppWorkspace({ currentUser, onLogout }: AppProps) {
   const [students, setStudents] = useStoredState<Student[]>('garment-students', defaultStudents);
   const [companySettings, setCompanySettings] = useStoredState<CompanySettings>('garment-company-settings', defaultCompanySettings);
   const [moduleSettings, setModuleSettings] = useStoredState<ModuleSettings>('garment-module-settings', defaultModuleSettings);
+  const [unitSettings, setUnitSettings] = useStoredState('garment-unit-settings', defaultGarmentUnitSettings);
   const [garmentPrices, setGarmentPrices] = useStoredState<GarmentPrice[]>('garment-prices', defaultGarmentPrices);
 
   const [businessMode]=useStoredState<BusinessMode>('garment-business-mode','both');
@@ -197,16 +198,16 @@ function AppWorkspace({ currentUser, onLogout }: AppProps) {
                 <button type="button" role="tab" aria-selected={staffSubPage==='attendance'} className={staffSubPage==='attendance'?'active':''} onClick={()=>setStaffSubPage('attendance')}>Attendance</button>
               </div>
             </div>
-            {staffSubPage==='staff'?<StaffManagement employees={employeeRecords} setEmployees={setEmployeeRecords} workTypes={workTypes} advances={advances} activeTab={staffTab} onTabChange={setStaffTab} />:<AttendancePage employees={employeeRecords} attendance={attendance} setAttendance={setAttendance} company={companySettings} />}
+            {staffSubPage==='staff'?<StaffManagement employees={employeeRecords} setEmployees={setEmployeeRecords} workTypes={workTypes} advances={advances} activeTab={staffTab} onTabChange={setStaffTab} company={companySettings} unitSettings={unitSettings} />:<AttendancePage employees={employeeRecords} attendance={attendance} setAttendance={setAttendance} company={companySettings} unitSettings={unitSettings} />}
           </div> :
           page === 'Work Assignment' ? <AssignmentsPage employees={employeeRecords} workTypes={workTypes} customers={customers} assignments={assignments} setAssignments={setAssignments} /> :
-          (page === 'Work Calculation / Salary'||page === 'Master') ? <WagePage allowReports={allowed('Reports')} key={page} mastersOnly={page==='Master'} employees={employeeRecords} workTypes={workTypes} setWorkTypes={setWorkTypes} advances={advances} setAdvances={setAdvances} workEntries={workEntries} setWorkEntries={setWorkEntries} workTypeHistory={workTypeHistory} setWorkTypeHistory={setWorkTypeHistory} salaryHistory={salaryHistory} setSalaryHistory={setSalaryHistory} attendance={attendance} company={companySettings} garmentPrices={garmentPrices} setGarmentPrices={setGarmentPrices} /> :
-          page === 'Inventory' ? <InventoryPage company={companySettings} customers={customers} schools={schools} navParams={navParams} onNavigate={handleNavigate} /> :
+          (page === 'Work Calculation / Salary'||page === 'Master') ? <WagePage allowReports={allowed('Reports')} key={page} mastersOnly={page==='Master'} employees={employeeRecords} workTypes={workTypes} setWorkTypes={setWorkTypes} advances={advances} setAdvances={setAdvances} workEntries={workEntries} setWorkEntries={setWorkEntries} workTypeHistory={workTypeHistory} setWorkTypeHistory={setWorkTypeHistory} salaryHistory={salaryHistory} setSalaryHistory={setSalaryHistory} attendance={attendance} company={companySettings} unitSettings={unitSettings} garmentPrices={garmentPrices} setGarmentPrices={setGarmentPrices} /> :
+          page === 'Inventory' ? <InventoryPage company={companySettings} customers={customers} schools={schools} navParams={navParams} onNavigate={handleNavigate} unitSettings={unitSettings} /> :
           page === 'Billing & Payments' ? <BillingPaymentsPage businessMode={businessMode} company={companySettings} customers={customers} schools={schools} students={students} navParams={navParams} onNavigate={handleNavigate} /> :
-          page === 'Expenses' ? <ExpensesPage /> :
+          page === 'Expenses' ? <ExpensesPage unitSettings={unitSettings} /> :
           page === 'Delivery' ? <DeliveryPage company={companySettings} customers={customers} schools={schools} onNavigate={handleNavigate} /> :
           page === 'Reports' ? <ReportsPage schools={schools} employees={employeeRecords} workTypes={workTypes} advances={advances} workEntries={workEntries} assignments={assignments} customers={customers} /> :
-          page === 'Settings' ? <SettingsPage isOwner={isOwner} company={companySettings} setCompany={setCompanySettings} modules={moduleSettings} setModules={setModuleSettings} moduleLabels={moduleLabels} /> :
+          page === 'Settings' ? <SettingsPage isOwner={isOwner} company={companySettings} setCompany={setCompanySettings} modules={moduleSettings} setModules={setModuleSettings} moduleLabels={moduleLabels} unitSettings={unitSettings} setUnitSettings={setUnitSettings} /> :
           <Placeholder title={page} />}
       </main>
     </div>

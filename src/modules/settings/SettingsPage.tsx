@@ -2,11 +2,13 @@ import { UsersAccess } from './UsersAccess';
 import { copyrightNotice } from '../../shared/copyright';
 import { AdminRegistration } from './AdminRegistration';
 import { appVersion, packageVersion, buildDate } from '../../shared/appVersion';
-import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
-import { Users, Building2, Boxes, Cloud, CreditCard, DatabaseBackup, Download, Link2, RotateCcw, Save, Settings, ShieldCheck, Unlink, Upload, Clock, FileText, Info, Eye, EyeOff, Copy, Check, X } from 'lucide-react';
-import { activateSubscription, connectGoogleDrive, createBackup, disconnectGoogleDrive, downloadBackup, downloadGoogleDriveBackup, getGoogleDriveBackupStatus, getSubscription, importBackup, listBackups, listGoogleDriveBackups, restoreBackup, restoreGoogleDriveBackup, runGoogleDriveBackup, runLocalBackup, saveGoogleDriveOAuth, saveGoogleDriveSchedule, type BackupManifest, type GoogleDriveBackupFile, type GoogleDriveBackupStatus, type SubscriptionInfo } from '../../shared/api';
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { Users, Building2, Boxes, Cloud, CreditCard, DatabaseBackup, Download, Link2, Lock, Plus, RotateCcw, Save, Settings, ShieldCheck, Trash2, Unlink, Upload, Clock, FileText, Info, Eye, EyeOff, Copy, Check, X, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { activateSubscription, connectGoogleDrive, createBackup, disconnectGoogleDrive, downloadBackup, downloadGoogleDriveBackup, getGoogleDriveBackupStatus, getSubscription, importBackup, listBackups, listGoogleDriveBackups, restoreBackup, restoreGoogleDriveBackup, runGoogleDriveBackup, runLocalBackup, saveGoogleDriveOAuth, saveGoogleDriveSchedule, verifySoftwareOwner, type BackupManifest, type GoogleDriveBackupFile, type GoogleDriveBackupStatus, type SubscriptionInfo } from '../../shared/api';
 import { SaaSOnboardingModal } from '../saas/SaaSOnboardingModal';
 import { useStoredState } from '../../shared/utils';
+import { defaultGarmentUnitSettings } from '../../shared/defaults';
+import type { GarmentUnitSettings } from '../../shared/types';
 import type { BusinessMode } from '../../shared/commerce';
 
 export type CompanySettings = {
@@ -26,6 +28,8 @@ type SettingsPageProps = {
   setModules: Dispatch<SetStateAction<ModuleSettings>>;
   moduleLabels: string[];
   isOwner?:boolean;
+  unitSettings?: GarmentUnitSettings;
+  setUnitSettings?: Dispatch<SetStateAction<GarmentUnitSettings>>;
 };
 
 const lockedModules = new Set(['Dashboard', 'Settings']);
@@ -53,7 +57,19 @@ const formatBackupDate = (dateVal: string | null | undefined) => {
   }
 };
 
-export function SettingsPage({ company, setCompany, modules, setModules, moduleLabels, isOwner=true }: SettingsPageProps) {
+export function SettingsPage({ company, setCompany, modules, setModules, moduleLabels, isOwner=true, unitSettings: propUnitSettings, setUnitSettings: propSetUnitSettings }: SettingsPageProps) {
+  const [storedUnitSettings, setStoredUnitSettings] = useStoredState<GarmentUnitSettings>('garment-unit-settings', defaultGarmentUnitSettings);
+  const unitSettings = propUnitSettings ?? storedUnitSettings;
+  const setUnitSettings = propSetUnitSettings ?? setStoredUnitSettings;
+  const [unitAuthModal, setUnitAuthModal] = useState(false);
+  const [unitMasterAuth, setUnitMasterAuth] = useState({ username: '', password: '' });
+  const [unitAuthError, setUnitAuthError] = useState('');
+  const [unitAuthBusy, setUnitAuthBusy] = useState(false);
+  const [unitEditModal, setUnitEditModal] = useState(false);
+  const [unitDraft, setUnitDraft] = useState<GarmentUnitSettings>(defaultGarmentUnitSettings);
+  const [unitDraftError, setUnitDraftError] = useState('');
+  const [confirmModal, setConfirmModal] = useState<{ title: string; message: string; confirmLabel: string; danger?: boolean; onConfirm: () => Promise<void> } | null>(null);
+  const [noticeModal, setNoticeModal] = useState<{ title: string; message: string; isError?: boolean; reloadAfter?: boolean } | null>(null);
   const [businessMode,setBusinessMode]=useStoredState<BusinessMode>('garment-business-mode','both');
   const [tab, setTab] = useState<'garment' | 'modules' | 'backup' | 'subscription' | 'cloud' | 'about' | 'users'>('garment');
   const [backupSubTab, setBackupSubTab] = useState<'automatic' | 'manual'>('automatic');
@@ -77,6 +93,11 @@ export function SettingsPage({ company, setCompany, modules, setModules, moduleL
   const [restoreDriveBusy, setRestoreDriveBusy] = useState<string | null>(null);
 
   const [companyDraft, setCompanyDraft] = useState<CompanySettings>(company);
+  const companyDirtyRef = useRef(false);
+  const updateCompanyDraft = (updater: (current: CompanySettings) => CompanySettings) => {
+    companyDirtyRef.current = true;
+    setCompanyDraft(updater);
+  };
   const [savedMessage, setSavedMessage] = useState('');
   const [savingCompany, setSavingCompany] = useState(false);
   const [backups, setBackups] = useState<BackupManifest[]>([]);
@@ -119,7 +140,7 @@ export function SettingsPage({ company, setCompany, modules, setModules, moduleL
     }
   };
 
-  useEffect(() => setCompanyDraft(company), [company]);
+  useEffect(() => { if (!companyDirtyRef.current) setCompanyDraft(company); }, [company]);
   useEffect(() => {
     if (tab !== 'backup') return;
     listBackups().then(result => setBackups(result.items)).catch(error => setBackupMessage(error instanceof Error ? error.message : 'Unable to load backups'));
@@ -147,6 +168,7 @@ export function SettingsPage({ company, setCompany, modules, setModules, moduleL
     const name=companyDraft.name.trim();
     if(!name||name.length>120){setSavedMessage('Enter a garment name between 1 and 120 characters.');return;}
     setSavingCompany(true);
+    companyDirtyRef.current = false;
     setCompany({...companyDraft,name});
     if (serverUrlMode === 'cloud') {
       localStorage.setItem('garment_api_url_override', 'https://garment.telisoftware.com');
@@ -165,7 +187,7 @@ export function SettingsPage({ company, setCompany, modules, setModules, moduleL
   const uploadLogo = (file?: File) => {
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => setCompanyDraft(current => ({ ...current, logo: String(reader.result || '') }));
+    reader.onload = () => updateCompanyDraft(current => ({ ...current, logo: String(reader.result || '') }));
     reader.readAsDataURL(file);
   };
 
@@ -182,18 +204,26 @@ export function SettingsPage({ company, setCompany, modules, setModules, moduleL
     } finally { setBackupBusy(false); }
   };
 
-  const applyBackup = async (backup: BackupManifest) => {
-    if (!window.confirm(`Restore backup from ${new Date(backup.createdAt).toLocaleString()}? Current data will be replaced.`)) return;
-    setBackupBusy(true);
-    setBackupMessage('');
-    try {
-      await restoreBackup(backup.id);
-      window.alert('Backup restored successfully. The application will reload.');
-      window.location.reload();
-    } catch (error) {
-      setBackupMessage(error instanceof Error ? error.message : 'Restore failed');
-      setBackupBusy(false);
-    }
+  const applyBackup = (backup: BackupManifest) => {
+    setConfirmModal({
+      title: 'Restore Local Backup?',
+      message: `Restore backup from ${new Date(backup.createdAt).toLocaleString()}? Current database data will be replaced.`,
+      confirmLabel: 'Yes, Restore Backup',
+      danger: true,
+      onConfirm: async () => {
+        setBackupBusy(true);
+        setBackupMessage('');
+        try {
+          await restoreBackup(backup.id);
+          setNoticeModal({ title: 'Backup Restored', message: 'Backup restored successfully. Click OK to reload the application.', reloadAfter: true });
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : 'Restore failed';
+          setBackupMessage(msg);
+          setNoticeModal({ title: 'Restore Failed', message: msg, isError: true });
+          setBackupBusy(false);
+        }
+      },
+    });
   };
 
   const saveBackup = async (backup: BackupManifest) => {
@@ -248,19 +278,26 @@ export function SettingsPage({ company, setCompany, modules, setModules, moduleL
     }
   };
 
-  const handleDisconnectDrive = async () => {
-    if (!window.confirm('Disconnect this garment account from Google Drive?')) return;
-    setDriveBusy(true);
-    try {
-      const updated = await disconnectGoogleDrive();
-      setDrive(updated);
-      setDriveFiles([]);
-      setDriveBackupMessage('Google Drive disconnected.');
-    } catch (error) {
-      alert(error instanceof Error ? error.message : 'Unable to disconnect Google Drive');
-    } finally {
-      setDriveBusy(false);
-    }
+  const handleDisconnectDrive = () => {
+    setConfirmModal({
+      title: 'Disconnect Google Drive?',
+      message: 'Disconnect this garment account from Google Drive?',
+      confirmLabel: 'Yes, Disconnect',
+      danger: true,
+      onConfirm: async () => {
+        setDriveBusy(true);
+        try {
+          const updated = await disconnectGoogleDrive();
+          setDrive(updated);
+          setDriveFiles([]);
+          setDriveBackupMessage('Google Drive disconnected.');
+        } catch (error) {
+          setNoticeModal({ title: 'Error', message: error instanceof Error ? error.message : 'Unable to disconnect Google Drive', isError: true });
+        } finally {
+          setDriveBusy(false);
+        }
+      },
+    });
   };
 
   const handleSaveOAuth = async () => {
@@ -346,20 +383,27 @@ export function SettingsPage({ company, setCompany, modules, setModules, moduleL
     }
   };
 
-  const handleRestoreDriveBackup = async (id: string) => {
-    if (!window.confirm('Restore this backup from Google Drive? Current database data will be replaced.')) return;
-    setRestoreDriveBusy(id);
-    setDriveBackupMessage('Downloading and restoring database from Google Drive…');
-    try {
-      await restoreGoogleDriveBackup(id);
-      alert('Backup restored successfully from Google Drive! Application will reload.');
-      window.location.reload();
-    } catch (error) {
-      alert(error instanceof Error ? error.message : 'Google Drive restore failed');
-      setDriveBackupMessage(error instanceof Error ? error.message : 'Restore failed');
-    } finally {
-      setRestoreDriveBusy(null);
-    }
+  const handleRestoreDriveBackup = (id: string) => {
+    setConfirmModal({
+      title: 'Restore Google Drive Backup?',
+      message: 'Restore this backup from Google Drive? Current database data will be replaced.',
+      confirmLabel: 'Yes, Restore Backup',
+      danger: true,
+      onConfirm: async () => {
+        setRestoreDriveBusy(id);
+        setDriveBackupMessage('Downloading and restoring database from Google Drive…');
+        try {
+          await restoreGoogleDriveBackup(id);
+          setNoticeModal({ title: 'Backup Restored', message: 'Backup restored successfully from Google Drive! Click OK to reload the application.', reloadAfter: true });
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : 'Google Drive restore failed';
+          setDriveBackupMessage(msg);
+          setNoticeModal({ title: 'Restore Failed', message: msg, isError: true });
+        } finally {
+          setRestoreDriveBusy(null);
+        }
+      },
+    });
   };
   const renew=async()=>{setRenewalMessage('');try{const result=await activateSubscription(renewal);setSubscription(result);setRenewal({...renewal,licenseKey:'',softwarePassword:''});setRenewalMessage('Subscription renewed successfully.')}catch(error){setRenewalMessage(error instanceof Error?error.message:'Renewal failed')}};
 
@@ -392,8 +436,8 @@ export function SettingsPage({ company, setCompany, modules, setModules, moduleL
       {tab==='users'&&isOwner&&<UsersAccess modules={moduleLabels}/>}
       {tab==='about'&&<article className="card settings-panel app-about"><h2>About ThreadFlow</h2><p>Garment ERP</p><p className="software-copyright">{copyrightNotice}</p><dl><dt>Version</dt><dd>{appVersion}</dd><dt>Build date</dt><dd>{buildDate}</dd><dt>Internal version</dt><dd>{packageVersion}</dd></dl><h3>Release notes — {appVersion}</h3><ul><li>Business connection recovery through Reset Connection.</li><li>Salary and work breakdown PDF layout corrections.</li><li>Inventory product details and billing improvements.</li></ul></article>}
       {tab === 'garment' && (
-        <article className="card settings-panel">
-          <div className="cardhead">
+        <article className="card settings-panel" style={{ padding: '14px 18px' }}>
+          <div className="cardhead" style={{ paddingBottom: 10, marginBottom: 12 }}>
             <div>
               <h2>Garment master</h2>
               <p>These details are saved locally now and will map to tenant/company settings later.</p>
@@ -403,22 +447,22 @@ export function SettingsPage({ company, setCompany, modules, setModules, moduleL
               <button className="primary" disabled={savingCompany} onClick={saveCompany}><Save size={16} /> {savingCompany?'Saving…':'Save'}</button>
             </div>
           </div>
-          <div className="settings-form">
+          <div className="settings-form" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 11 }}>
             <label className="business-type-field"><span>Business type</span><select aria-describedby="business-type-help" value={businessMode} onChange={event=>setBusinessMode(event.target.value as BusinessMode)}><option value="both">Garment Shop & School Uniforms</option><option value="shop">Garment Shop</option><option value="school">School Uniform Business</option></select><small id="business-type-help">Applies immediately. Changes menu visibility only; existing stock, schools and bills are retained.</small></label>
-            <label className="logo-upload">Garment logo
-              <input type="file" accept="image/*" onChange={event => uploadLogo(event.target.files?.[0])} />
+            <label className="logo-upload" style={{ minWidth: 0, overflow: 'hidden' }}>Garment logo
+              <input type="file" accept="image/*" style={{ maxWidth: '100%' }} onChange={event => uploadLogo(event.target.files?.[0])} />
               <span>{companyDraft.logo ? 'Logo selected' : 'Upload logo for receipts and print'}</span>
             </label>
             {companyDraft.logo && (
               <div className="logo-preview">
                 <img src={companyDraft.logo} alt="Garment logo preview" />
-                <button className="outline" onClick={() => setCompanyDraft(current => ({ ...current, logo: '' }))}>Remove</button>
+                <button className="outline" onClick={() => updateCompanyDraft(current => ({ ...current, logo: '' }))}>Remove</button>
               </div>
             )}
-            <label>Garment name<input value={companyDraft.name} onChange={event => setCompanyDraft(current => ({ ...current, name: event.target.value }))} placeholder="Enter garment name" /></label>
-            <label>GST / GT No.<input value={companyDraft.gst} onChange={event => setCompanyDraft(current => ({ ...current, gst: event.target.value }))} placeholder="GSTIN or local tax number" /></label>
-            <label>Phone<input value={companyDraft.phone} onChange={event => setCompanyDraft(current => ({ ...current, phone: event.target.value }))} placeholder="Receipt phone number" /></label>
-            <label className="wide">Address<textarea value={companyDraft.address} onChange={event => setCompanyDraft(current => ({ ...current, address: event.target.value }))} placeholder="Full address shown in receipt" /></label>
+            <label style={{ minWidth: 0 }}>Garment name<input value={companyDraft.name} onChange={event => updateCompanyDraft(current => ({ ...current, name: event.target.value }))} placeholder="Enter garment name" /></label>
+            <label style={{ minWidth: 0 }}>GST / GT No.<input value={companyDraft.gst} onChange={event => updateCompanyDraft(current => ({ ...current, gst: event.target.value }))} placeholder="GSTIN or local tax number" /></label>
+            <label style={{ minWidth: 0 }}>Phone<input value={companyDraft.phone} onChange={event => updateCompanyDraft(current => ({ ...current, phone: event.target.value }))} placeholder="Receipt phone number" /></label>
+            <label className="wide" style={{ minWidth: 0 }}>Address<textarea rows={2} style={{ minHeight: 52 }} value={companyDraft.address} onChange={event => updateCompanyDraft(current => ({ ...current, address: event.target.value }))} placeholder="Full address shown in receipt" /></label>
             <div style={{gridColumn:'1 / -1',marginTop:'12px',paddingTop:'16px',borderTop:'1px solid #dce8e4'}}>
               <h3 style={{fontSize:'14px',fontWeight:700,marginBottom:'4px',color:'#0b3f37'}}>Server Connection Mode & SaaS Portal</h3>
               <p style={{fontSize:'12px',color:'#5f736d',marginBottom:'10px'}}>Configure whether ThreadFlow connects to the Cloud Server (https://garment.telisoftware.com) or a Local Machine.</p>
@@ -440,8 +484,117 @@ export function SettingsPage({ company, setCompany, modules, setModules, moduleL
                 <input style={{marginTop:'10px',width:'100%',maxWidth:'450px',fontSize:'12px',padding:'6px 10px',border:'1px solid #c9d8d3',borderRadius:'6px'}} value={customUrl} onChange={e=>setCustomUrl(e.target.value)} placeholder="https://api.yourdomain.com"/>
               )}
             </div>
+            <div style={{gridColumn:'1 / -1',marginTop:'12px',paddingTop:'16px',borderTop:'1px solid #dce8e4'}}>
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:12}}>
+                <div>
+                  <h3 style={{fontSize:'14px',fontWeight:700,marginBottom:'4px',color:'#0b3f37',display:'flex',alignItems:'center',gap:6}}><Lock size={14}/> Multi-Garment Units (Staff, Work Entry &amp; Salary)</h3>
+                  <p style={{fontSize:'12px',color:'#5f736d',margin:0}}>
+                    {unitSettings.enabled
+                      ? `Multiple units enabled: ${unitSettings.units.join(', ')}`
+                      : 'Single Garment (Default). Enable 2 or more units (e.g. ABC, XYZ) with Master credentials.'}
+                  </p>
+                </div>
+                <button type="button" className="primary" onClick={()=>{setUnitMasterAuth({username:'',password:''});setUnitAuthError('');setUnitAuthModal(true);}}>
+                  <Lock size={14}/> Master Configure
+                </button>
+              </div>
+            </div>
           </div>
         </article>
+      )}
+      {unitAuthModal&&(
+        <div className="salary-modal-overlay">
+          <div className="salary-modal" style={{maxWidth:420}} role="dialog" aria-modal="true" aria-label="Master Authentication" onClick={e=>e.stopPropagation()}>
+            <h3><Lock size={16}/> Master Credentials Required</h3>
+            <p>Only Master credentials can enable, disable, or modify Garment Units.</p>
+            <div style={{display:'grid',gap:10,margin:'12px 0'}}>
+              <label style={{display:'grid',gap:4,fontSize:12,fontWeight:600}}>Master Username<input value={unitMasterAuth.username} onChange={e=>setUnitMasterAuth({...unitMasterAuth,username:e.target.value})} placeholder="Enter master username"/></label>
+              <label style={{display:'grid',gap:4,fontSize:12,fontWeight:600}}>Master Password<input type="password" value={unitMasterAuth.password} onChange={e=>setUnitMasterAuth({...unitMasterAuth,password:e.target.value})} placeholder="Enter master password"/></label>
+            </div>
+            {unitAuthError&&<p className="stock-form-error" role="alert">{unitAuthError}</p>}
+            <div className="salary-modal-actions">
+              <button type="button" className="outline" onClick={()=>setUnitAuthModal(false)}>Cancel</button>
+              <button type="button" className="primary" disabled={unitAuthBusy} onClick={async()=>{
+                if(!unitMasterAuth.username.trim()||!unitMasterAuth.password){setUnitAuthError('Enter master username and password.');return;}
+                setUnitAuthBusy(true);setUnitAuthError('');
+                try{
+                  await verifySoftwareOwner(unitMasterAuth.username.trim(),unitMasterAuth.password);
+                  setUnitAuthModal(false);
+                  setUnitDraft({enabled:unitSettings.enabled,units:unitSettings.units.length>=2?[...unitSettings.units]:['Unit 1','Unit 2']});
+                  setUnitDraftError('');
+                  setUnitEditModal(true);
+                }catch(err){setUnitAuthError(err instanceof Error?err.message:'Invalid master credentials');}
+                finally{setUnitAuthBusy(false);}
+              }}>{unitAuthBusy?'Verifying…':'Verify & Configure'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {unitEditModal&&(
+        <div className="salary-modal-overlay">
+          <div className="salary-modal" style={{maxWidth:480}} role="dialog" aria-modal="true" aria-label="Configure Multi-Garment Units" onClick={e=>e.stopPropagation()}>
+            <h3>Multi-Garment Units</h3>
+            <p style={{fontSize:12,color:'#5f736d',marginBottom:12}}>Applies to Staff, Attendance, Work Entry, OT, Advances, Salary &amp; Salary Slips.</p>
+            <label style={{display:'flex',alignItems:'center',gap:8,fontSize:13,fontWeight:600,marginBottom:14,cursor:'pointer'}}>
+              <input type="checkbox" checked={unitDraft.enabled} onChange={e=>setUnitDraft({...unitDraft,enabled:e.target.checked})}/>
+              Enable Multiple Garment Units
+            </label>
+            {unitDraft.enabled&&(
+              <div style={{display:'grid',gap:8,marginBottom:12}}>
+                <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+                  <strong style={{fontSize:12}}>Garment Unit Names</strong>
+                  <button type="button" className="outline mini-action" onClick={()=>setUnitDraft({...unitDraft,units:[...unitDraft.units,`Unit ${unitDraft.units.length+1}`]})}><Plus size={13}/> Add Unit</button>
+                </div>
+                {unitDraft.units.map((u,idx)=>(
+                  <div key={idx} style={{display:'flex',gap:8,alignItems:'center'}}>
+                    <input style={{flex:1,padding:'7px 10px',border:'1px solid #cbd5e1',borderRadius:6,fontSize:13}} value={u} placeholder={`Unit ${idx+1} name (e.g. ABC)`} onChange={e=>{const next=[...unitDraft.units];next[idx]=e.target.value;setUnitDraft({...unitDraft,units:next});}}/>
+                    <button type="button" className="outline mini-action danger" disabled={unitDraft.units.length<=2} onClick={()=>setUnitDraft({...unitDraft,units:unitDraft.units.filter((_,i)=>i!==idx)})}><Trash2 size={13}/></button>
+                  </div>
+                ))}
+              </div>
+            )}
+            {unitDraftError&&<p className="stock-form-error" role="alert">{unitDraftError}</p>}
+            <div className="salary-modal-actions">
+              <button type="button" className="outline" onClick={()=>setUnitEditModal(false)}>Cancel</button>
+              <button type="button" className="primary" onClick={()=>{
+                const cleaned=unitDraft.units.map(u=>u.trim()).filter(Boolean);
+                if(unitDraft.enabled&&(cleaned.length<2||new Set(cleaned.map(u=>u.toLowerCase())).size!==cleaned.length)){
+                  setUnitDraftError('Enter at least 2 unique unit names.');
+                  return;
+                }
+                setUnitSettings({enabled:unitDraft.enabled,units:cleaned.length>=2?cleaned:unitSettings.units});
+                setUnitEditModal(false);
+              }}><Save size={14}/> Save Units</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {confirmModal&&(
+        <div className="salary-modal-overlay">
+          <div className="salary-modal confirm-dialog" style={{maxWidth:460}} role="dialog" aria-modal="true" aria-label={confirmModal.title} onClick={e=>e.stopPropagation()}>
+            <div className="confirm-icon"><AlertTriangle size={24}/></div>
+            <h3>{confirmModal.title}</h3>
+            <p>{confirmModal.message}</p>
+            <div className="salary-modal-actions">
+              <button type="button" className="outline" onClick={()=>setConfirmModal(null)}>Cancel</button>
+              <button type="button" className={confirmModal.danger?'danger-btn':'primary'} onClick={async()=>{const fn=confirmModal.onConfirm;setConfirmModal(null);await fn();}}>{confirmModal.confirmLabel}</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {noticeModal&&(
+        <div className="salary-modal-overlay">
+          <div className="salary-modal confirm-dialog" style={{maxWidth:440}} role="dialog" aria-modal="true" aria-label={noticeModal.title} onClick={e=>e.stopPropagation()}>
+            <div className="confirm-icon" style={noticeModal.isError?undefined:{background:'#dcfce7',color:'#16a34a'}}>
+              {noticeModal.isError?<AlertTriangle size={24}/>:<CheckCircle2 size={24}/>}
+            </div>
+            <h3>{noticeModal.title}</h3>
+            <p>{noticeModal.message}</p>
+            <div className="salary-modal-actions">
+              <button type="button" className="primary" onClick={()=>{const shouldReload=noticeModal.reloadAfter;setNoticeModal(null);if(shouldReload)window.location.reload();}}>OK</button>
+            </div>
+          </div>
+        </div>
       )}
 
       {tab === 'modules' && (

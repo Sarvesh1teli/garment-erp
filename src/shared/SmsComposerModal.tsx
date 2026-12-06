@@ -5,7 +5,7 @@ import { smsLanguages, type SmsLanguage } from './sms';
 export type SmsDraft = { recipientName:string; recipientPhone:string; message:string; title:string };
 
 export function SmsComposerModal({draft,setDraft,onClose,onSend,sending=false,cancelLabel='Cancel',language,onLanguageChange,notice}:{draft:SmsDraft;setDraft:(draft:SmsDraft)=>void;onClose:()=>void;onSend:()=>void;sending?:boolean;cancelLabel?:string;language?:SmsLanguage;onLanguageChange?:(language:SmsLanguage)=>void;notice?:string}){
-  return createPortal(<div className="salary-modal-overlay" style={{zIndex:11000}} onClick={event=>{event.stopPropagation();onClose();}}>
+  return createPortal(<div className="salary-modal-overlay" style={{zIndex:30000}} onClick={event=>{event.stopPropagation();onClose();}}>
     <div className="salary-modal" style={{width:'min(620px,94vw)'}} onClick={event=>event.stopPropagation()}>
       <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12}}><h3 style={{display:'flex',alignItems:'center',gap:7,margin:0}}><MessageSquare size={18}/> Review SMS</h3><button className="outline mini-action" onClick={onClose} aria-label="Close"><X size={16}/></button></div>
       <p style={{color:'#64748b',fontSize:13}}>Review and edit the recipient or message before sending through Garment SMS Gateway.</p>

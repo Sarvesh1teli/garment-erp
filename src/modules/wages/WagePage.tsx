@@ -21,13 +21,8 @@ import { AlertTriangle, BarChart3, Calculator, CheckCircle2, ClipboardList, Cloc
 
 import type React from 'react';
 
-import type { AdvanceEntry, AttendanceEntry, Employee, GarmentPrice, LeaveDeductionMode, OvertimeEntry, SalaryPayment, WorkEntry, WorkType } from '../../shared/types';
-
-import type { CompanySettings } from '../settings/SettingsPage';
-
-import { deleteSalaryPayment, verifyMaster } from '../../shared/api';
-
-import { defaultGarmentPrices, defaultWorkTypes } from '../../shared/defaults';
+import type { AdvanceEntry, AttendanceEntry, Employee, GarmentPrice, GarmentUnitSettings, LeaveDeductionMode, OvertimeEntry, SalaryPayment, WorkEntry, WorkType } from '../../shared/types';
+import { defaultGarmentPrices, defaultGarmentUnitSettings, defaultWorkTypes } from '../../shared/defaults';
 
 import { CompanyPrintHeader, PrintPreview, SalaryPrintFooter, SalaryPrintHeader, Stats, Table } from '../../shared/ui';
 
@@ -36,7 +31,10 @@ import { StaffWorkPaySummary } from './StaffWorkPaySummary';
 
 
 
-export function WagePage({allowReports=true,mastersOnly=false,employees,workTypes,setWorkTypes,advances,setAdvances,workEntries,setWorkEntries,workTypeHistory,setWorkTypeHistory,salaryHistory,setSalaryHistory,attendance,company,garmentPrices:propGarmentPrices,setGarmentPrices:propSetGarmentPrices}:{allowReports?:boolean;mastersOnly?:boolean;employees:Employee[];workTypes:WorkType[];setWorkTypes:React.Dispatch<React.SetStateAction<WorkType[]>>;advances:AdvanceEntry[];setAdvances:React.Dispatch<React.SetStateAction<AdvanceEntry[]>>;workEntries:WorkEntry[];setWorkEntries:React.Dispatch<React.SetStateAction<WorkEntry[]>>;workTypeHistory:string[][];setWorkTypeHistory:React.Dispatch<React.SetStateAction<string[][]>>;salaryHistory:SalaryPayment[];setSalaryHistory:React.Dispatch<React.SetStateAction<SalaryPayment[]>>;attendance?:AttendanceEntry[];company:CompanySettings;garmentPrices?:GarmentPrice[];setGarmentPrices?:React.Dispatch<React.SetStateAction<GarmentPrice[]>>}){
+import type { CompanySettings } from '../settings/SettingsPage';
+import { deleteSalaryPayment, verifyMaster } from '../../shared/api';
+
+export function WagePage({allowReports=true,mastersOnly=false,employees,workTypes,setWorkTypes,advances,setAdvances,workEntries,setWorkEntries,workTypeHistory,setWorkTypeHistory,salaryHistory,setSalaryHistory,attendance,company,unitSettings=defaultGarmentUnitSettings,garmentPrices:propGarmentPrices,setGarmentPrices:propSetGarmentPrices}:{allowReports?:boolean;mastersOnly?:boolean;employees:Employee[];workTypes:WorkType[];setWorkTypes:React.Dispatch<React.SetStateAction<WorkType[]>>;advances:AdvanceEntry[];setAdvances:React.Dispatch<React.SetStateAction<AdvanceEntry[]>>;workEntries:WorkEntry[];setWorkEntries:React.Dispatch<React.SetStateAction<WorkEntry[]>>;workTypeHistory:string[][];setWorkTypeHistory:React.Dispatch<React.SetStateAction<string[][]>>;salaryHistory:SalaryPayment[];setSalaryHistory:React.Dispatch<React.SetStateAction<SalaryPayment[]>>;attendance?:AttendanceEntry[];company:CompanySettings;unitSettings?:GarmentUnitSettings;garmentPrices?:GarmentPrice[];setGarmentPrices?:React.Dispatch<React.SetStateAction<GarmentPrice[]>>}){
 
   const [from,setFrom]=useState(()=>{const now=new Date();return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-01`});
 
@@ -117,6 +115,27 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
   const [masterBusy,setMasterBusy]=useState(false);
 
   const payLock=useRef(false);
+  const payModalSnapshotRef=useRef<{leaveDays:number;leaveDeductionMode:LeaveDeductionMode;manualDeduction:number;recover:number;roundOffAdjustment:number;mode:'Cash'|'UPI'|'Bank'}|null>(null);
+  const openPayModal=()=>{
+    payModalSnapshotRef.current={leaveDays,leaveDeductionMode,manualDeduction,recover,roundOffAdjustment,mode};
+    setPayModalDate(new Date().toISOString().slice(0,10));
+    setPayModalRemarks('');
+    setPayModalSms(false);
+    setPayModalOpen(true);
+  };
+  const cancelPayModal=()=>{
+    const snap=payModalSnapshotRef.current;
+    if(snap){
+      setLeaveDays(snap.leaveDays);
+      setLeaveDeductionMode(snap.leaveDeductionMode);
+      setManualDeduction(snap.manualDeduction);
+      setRecover(snap.recover);
+      setRoundOffAdjustment(snap.roundOffAdjustment);
+      setMode(snap.mode);
+      payModalSnapshotRef.current=null;
+    }
+    setPayModalOpen(false);
+  };
 
   const [workTypeDrafts,setWorkTypeDrafts]=useState<Record<string,WorkType>>({});
 
@@ -242,6 +261,20 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
   const [otError,setOtError]=useState<string|null>(null);
   const [editOt,setEditOt]=useState<OvertimeEntry|null>(null);
   const [deleteOt,setDeleteOt]=useState<OvertimeEntry|null>(null);
+  const multiUnit=Boolean(unitSettings.enabled&&unitSettings.units.length>0);
+  const [garmentUnitFilter,setGarmentUnitFilter]=useState('All');
+  const [workProtectedNotice,setWorkProtectedNotice]=useState<{title:string;message:string}|null>(null);
+  const [roleFilter,setRoleFilter]=useState('All');
+  const [employeeSearch,setEmployeeSearch]=useState('');
+  const roleFilterOptions=useMemo(()=>Array.from(new Set<string>(['Staff','Tailor','Helper','Cutting Master','Finishing / Packing','Supervisor','Accountant','Other',...employees.map(e=>(e.type||'Staff').trim()).filter(Boolean)])),[employees]);
+  const paidSlipForEntry=(empId:string,date:string)=>salaryHistory.find(s=>s.employeeId===empId&&s.from<=date&&date<=s.to);
+  const matchesUnit=(empId:string,recordUnit?:string)=>{
+    if(!multiUnit||garmentUnitFilter==='All')return true;
+    const empUnit=recordUnit??employees.find(e=>e.id===empId)?.unit;
+    if(garmentUnitFilter==='__unassigned__')return !empUnit;
+    return empUnit===garmentUnitFilter;
+  };
+  const unitFilteredEmployees=useMemo(()=>multiUnit&&garmentUnitFilter!=='All'?employees.filter(e=>matchesUnit(e.id,e.unit)):employees,[employees,multiUnit,garmentUnitFilter]);
 
 
 
@@ -309,13 +342,19 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   const employee=employees.find(e=>e.id===employeeId)||{id:'',name:'No staff selected',mobile:'',address:'',joiningDate:'',type:'Labour',status:'Active'};
 
-  const activeStaff=employees.filter(e=>e.status==='Active');
+  const activeStaff=employees.filter(e=>e.status==='Active'&&matchesUnit(e.id,e.unit));
+  const filteredActiveStaff=activeStaff.filter(e=>{
+    if(roleFilter!=='All'&&(e.type||'Staff')!==roleFilter)return false;
+    const q=employeeSearch.trim().toLowerCase();
+    if(q&&!e.name.toLowerCase().includes(q)&&!e.id.toLowerCase().includes(q)&&!(e.type||'').toLowerCase().includes(q))return false;
+    return true;
+  });
 
   const activeWorkTypes=workTypes.filter(w=>w.status==='Active');
 
   useEffect(()=>{setWorkForm(form=>({...form,employeeId}));setAdvanceForm(form=>({...form,employeeId}))},[employeeId]);
 
-  const periodWork=workEntries.filter(w=>w.employeeId===employeeId&&inRange(w.date,from,to));
+  const periodWork=workEntries.filter(w=>(!employeeId||w.employeeId===employeeId)&&matchesUnit(w.employeeId)&&inRange(w.date,from,to));
 
   const workRows=periodWork.map(w=>{const wt=workTypes.find(x=>x.id===w.workTypeId)||defaultWorkTypes.find(x=>x.id===w.workTypeId)!;return {...w,workType:{...wt,rate:w.rateSnapshot??wt.rate},amount:w.quantity*(w.rateSnapshot??wt.rate)}});
 
@@ -360,7 +399,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   const deleteWorkType=(workType:WorkType)=>{const usedCount=workEntries.filter(entry=>entry.workTypeId===workType.id).length;if(usedCount){setMasterConfirm({title:'Cannot Delete Work Type',message:`${workTypeCode(workType)} - ${workType.name} is used in ${usedCount} daily work entr${usedCount===1?'y':'ies'}. Please mark it Inactive instead of deleting.`});return}setMasterConfirm({title:'Delete Work Type?',message:`Delete work type ${workTypeCode(workType)} - ${workType.name}?`,confirmLabel:'Delete',danger:true,onConfirm:()=>{setWorkTypes(current=>current.filter(w=>w.id!==workType.id));clearWorkTypeDraft(workType.id);setWorkTypeHistory(history=>[[new Date().toLocaleString(),`${workTypeCode(workType)} - ${workType.name}`,'Deleted',money(workType.rate),'-',workType.status],...history])}})};
 
-  const startEditEntry=(entry:WorkEntry&{workType:WorkType;amount:number})=>{setCorrectionReason('');setWorkLinkMessage('');setEditEntry(entry);setEditForm({date:entry.date,workTypeId:entry.workTypeId,quantity:entry.quantity,remarks:entry.remarks})};
+  const startEditEntry=(entry:WorkEntry&{workType:WorkType;amount:number})=>{const paid=paidSlipForEntry(entry.employeeId,entry.date);if(paid){setWorkProtectedNotice({title:'Cannot Edit Paid Entry',message:`This work entry is already included in recorded salary slip ${paid.id} (${displayDate(paid.from)} to ${displayDate(paid.to)}). Delete that salary slip first if you need to edit it.`});return;}setCorrectionReason('');setWorkLinkMessage('');setEditEntry(entry);setEditForm({date:entry.date,workTypeId:entry.workTypeId,quantity:entry.quantity,remarks:entry.remarks})};
 
   const saveEditedEntry=()=>{
 
@@ -554,7 +593,9 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   const advanceDuring=advances.filter(a=>a.employeeId===employeeId&&inRange(a.date,from,to)).reduce((a,b)=>a+b.amount,0);
 
-  const pendingAdvance=openingAdvance+advanceDuring;
+  const periodRecoveries=salaryHistory.filter(s=>s.employeeId===employeeId&&s.to>=from&&(!to||s.to<=to)).reduce((a,b)=>a+(b.recover||0),0);
+
+  const pendingAdvance=Math.max(0,openingAdvance+advanceDuring-periodRecoveries);
 
   const maxRecover=Math.min(totalWork,pendingAdvance);
 
@@ -824,7 +865,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   const renderWorkTypeRow=(w:WorkType)=>{const draft=workTypeDrafts[w.id]||w;const changed=!!workTypeDrafts[w.id];return <div key={w.id} className={changed?'master-row draft-master-row':'master-row'}><input value={draft.name} onChange={e=>updateWorkTypeDraft(w,{name:e.target.value})}/><input value={workTypeCode(draft)} onChange={e=>updateWorkTypeDraft(w,{code:e.target.value})}/><input type="number" min="0" value={draft.rate} onChange={e=>updateWorkTypeDraft(w,{rate:Number(e.target.value)})}/><input value={draft.unit} onChange={e=>updateWorkTypeDraft(w,{unit:e.target.value})}/><select value={draft.status} onChange={e=>updateWorkTypeDraft(w,{status:e.target.value as 'Active'|'Inactive'})}><option>Active</option><option>Inactive</option></select><div className="row-actions"><button className="save-btn" disabled={!changed} onClick={()=>saveWorkType(w.id)}><Save size={14}/> Save</button>{changed&&<button className="outline mini-action" onClick={()=>clearWorkTypeDraft(w.id)}>Cancel</button>}<button className="danger-btn" onClick={()=>deleteWorkType(w)}>Delete</button></div></div>};
 
-  const renderWorkEntryRow=(w:WorkEntry&{workType:WorkType;amount:number})=>{const open=menuPos?.key===w.id;return <tr key={w.id}><td>{w.date}</td><td><strong>{employee.name}</strong></td><td><strong>{workTypeCode(w.workType)} - {w.workType.name}</strong></td><td>{w.quantity}</td><td>{money(w.workType.rate)}</td><td><strong>{money(w.amount)}</strong></td><td>{w.remarks||'-'}</td><td><div className="action-menu"><button className="action-menu-btn" title="Actions" onClick={e=>{e.stopPropagation();if(open){setMenuPos(null)}else{const r=(e.currentTarget as HTMLElement).getBoundingClientRect();setMenuPos({key:w.id,x:Math.min(r.right-132,window.innerWidth-150),y:r.bottom+5})}}}>⋯</button>{open&&<div className="action-menu-drop" style={{left:menuPos.x,top:menuPos.y}} onClick={e=>e.stopPropagation()}><button onClick={()=>{setViewEntry(w);setMenuPos(null)}}><Eye size={14}/> View</button><button onClick={()=>{startEditEntry(w);setMenuPos(null)}}><Pencil size={14}/> Edit</button><button className="danger" onClick={()=>{setCorrectionReason('');setWorkLinkMessage('');setDeleteEntry(w);setMenuPos(null)}}><Trash2 size={14}/> Delete</button></div>}</div></td></tr>};
+  const renderWorkEntryRow=(w:WorkEntry&{workType:WorkType;amount:number})=>{const open=menuPos?.key===w.id;const rowEmpName=employees.find(e=>e.id===w.employeeId)?.name||w.employeeId;return <tr key={w.id}><td>{w.date}</td><td><strong>{rowEmpName}</strong></td><td><strong>{workTypeCode(w.workType)} - {w.workType.name}</strong></td><td>{w.quantity}</td><td>{money(w.workType.rate)}</td><td><strong>{money(w.amount)}</strong></td><td>{w.remarks||'-'}</td><td><div className="action-menu"><button className="action-menu-btn" title="Actions" onClick={e=>{e.stopPropagation();if(open){setMenuPos(null)}else{const r=(e.currentTarget as HTMLElement).getBoundingClientRect();setMenuPos({key:w.id,x:Math.min(r.right-132,window.innerWidth-150),y:r.bottom+5})}}}>⋯</button>{open&&<div className="action-menu-drop" style={{left:menuPos.x,top:menuPos.y}} onClick={e=>e.stopPropagation()}><button onClick={()=>{setViewEntry(w);setMenuPos(null)}}><Eye size={14}/> View</button><button onClick={()=>{startEditEntry(w);setMenuPos(null)}}><Pencil size={14}/> Edit</button><button className="danger" onClick={()=>{setMenuPos(null);const paid=paidSlipForEntry(w.employeeId,w.date);if(paid){setWorkProtectedNotice({title:'Cannot Delete Paid Entry',message:`This work entry is already included in recorded salary slip ${paid.id} (${displayDate(paid.from)} to ${displayDate(paid.to)}). Delete that salary slip first if you need to delete it.`});return;}setCorrectionReason('');setWorkLinkMessage('');setDeleteEntry(w);}}><Trash2 size={14}/> Delete</button></div>}</div></td></tr>};
 
   const nextSalId=`SAL-${String(salaryHistory.length+1).padStart(3,'0')}`;
 
@@ -846,14 +887,18 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
 
 
+    const slipUnit=multiUnit?(p.unit||emp.unit):undefined;
+    const slipCompany=slipUnit?{...company,name:slipUnit}:company;
+
     return <div className="tax-doc salary-doc" style={{border:'1.5px solid #1d4ed8',borderRadius:10,padding:'14px 18px',background:'#fff',fontSize:'12.5px'}}>
-      <SalaryPrintHeader company={company}/>
+      <SalaryPrintHeader company={slipCompany}/>
       <h1 style={{color:'#1e3a8a',fontSize:'13px',letterSpacing:'0.5px',margin:'6px 0 8px',textAlign:'center',textTransform:'uppercase'}}>SALARY SLIP &amp; PAYMENT STATEMENT — {displayDate(p.from)} to {displayDate(p.to)}</h1>
       <div className="doc-parties" style={{marginBottom:6}}>
         <div style={{padding:'6px 12px',minHeight:0}}>
           <p style={{margin:'2px 0'}}><strong>Staff:</strong> {emp.name}</p>
           <p style={{margin:'2px 0'}}><strong>Employee ID:</strong> {p.employeeId}</p>
           <p style={{margin:'2px 0'}}><strong>Salary Structure:</strong> {salaryTypeLabel}</p>
+          {multiUnit&&(p.unit||emp.unit)&&<p style={{margin:'2px 0'}}><strong>Garment Unit:</strong> {p.unit||emp.unit}</p>}
         </div>
         <div style={{padding:'6px 12px',minHeight:0}}>
           <p style={{margin:'2px 0'}}><strong>Slip No:</strong> {no}</p>
@@ -894,7 +939,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   const salaryPreviewPayment=salaryHistory.find(payment=>payment.employeeId===employeeId&&payment.from===from&&payment.to===to&&payment.netPayable===netPayable&&payment.recover===safeRecover);
 
-  const salaryDoc=slipDoc({id:'CURRENT',paidDate:new Date().toISOString().slice(0,10),employeeId,from,to,recover:safeRecover,mode,remarks:'',gross:totalWork,otHours:otHoursTotal||undefined,otAmount:otAmountTotal||undefined,openingAdvance,advanceDuring,pendingAdvance,roundOffAdjustment,netPayable,closingAdvance,pieces:totalProduction,workedDays:workedDaysCount,salaryType,leaveDays,leaveDeductionMode,leaveDeductionAmount},nextSalId);
+  const salaryDoc=slipDoc({id:'CURRENT',paidDate:new Date().toISOString().slice(0,10),employeeId,from,to,recover:safeRecover,mode,remarks:'',gross:totalWork,otHours:otHoursTotal||undefined,otAmount:otAmountTotal||undefined,unit:selectedEmp?.unit,openingAdvance,advanceDuring,pendingAdvance,roundOffAdjustment,netPayable,closingAdvance,pieces:totalProduction,workedDays:workedDaysCount,salaryType,leaveDays,leaveDeductionMode,leaveDeductionAmount},nextSalId);
 
   // Build daily production breakdown: for each attendance-present day, sum workRows for that day + per-work-type breakdown
 
@@ -942,11 +987,13 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
 
 
+  const bdUnit=multiUnit?selectedEmp?.unit:undefined;
+  const bdCompany=bdUnit?{...company,name:bdUnit}:company;
   const workBreakdownDoc = (
 
     <div className="tax-doc salary-doc">
 
-      <SalaryPrintHeader company={company}/>
+      <SalaryPrintHeader company={bdCompany}/>
 
       <h1 style={{textAlign:'center',fontSize:'1.1em',fontWeight:800,letterSpacing:1,margin:'8px 0 12px',textTransform:'uppercase'}}>WORK BREAKDOWN &amp; SALARY SLIP</h1>
 
@@ -1014,9 +1061,9 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
           <tr>
 
-            <th style={{border:'1px solid #bbb',padding:'6px 12px',background:'#dbeafe',textAlign:'left',fontSize:12,fontWeight:700,width:'50%'}}>EMPLOYEE DETAILS</th>
+            <th style={{border:'1px solid #1d4ed8',padding:'6px 12px',background:'#1d4ed8',color:'#ffffff',textAlign:'left',fontSize:12,fontWeight:700,width:'50%'}}>EMPLOYEE DETAILS</th>
 
-            <th style={{border:'1px solid #bbb',padding:'6px 12px',background:'#dbeafe',textAlign:'left',fontSize:12,fontWeight:700,width:'50%'}}>PAYMENT SUMMARY</th>
+            <th style={{border:'1px solid #1d4ed8',padding:'6px 12px',background:'#1d4ed8',color:'#ffffff',textAlign:'left',fontSize:12,fontWeight:700,width:'50%'}}>PAYMENT SUMMARY</th>
 
           </tr>
 
@@ -1033,6 +1080,8 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
               <div>Employee ID: {employee.id}</div>
 
               <div>Category / Role: {employee.type}</div>
+
+              <div>Salary Type: {salaryType}{salaryType==='Daily Wage'?` (${money(dailyWageRate)}/day)`:salaryType==='Fixed Monthly'?` (${money(fixedMonthlySalary)}/month)`:''}</div>
 
               <div>Mobile: {employee.mobile}</div>
 
@@ -1068,13 +1117,13 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
           <tr>
 
-            <th style={{border:'1px solid #bbb',padding:'7px 10px',background:'#dbeafe',textAlign:'center',width:'8%',fontSize:12}}>SL</th>
+            <th style={{border:'1px solid #1d4ed8',padding:'7px 10px',background:'#1d4ed8',color:'#ffffff',textAlign:'center',width:'8%',fontSize:12}}>SL</th>
 
-            <th style={{border:'1px solid #bbb',padding:'7px 12px',background:'#dbeafe',textAlign:'left',fontSize:12}}>WORK OPERATION / STITCH TYPE</th>
+            <th style={{border:'1px solid #1d4ed8',padding:'7px 12px',background:'#1d4ed8',color:'#ffffff',textAlign:'left',fontSize:12}}>WORK OPERATION / STITCH TYPE</th>
 
-            <th style={{border:'1px solid #bbb',padding:'7px 12px',background:'#dbeafe',textAlign:'center',width:'18%',fontSize:12}}>QTY (PCS)</th>
+            <th style={{border:'1px solid #1d4ed8',padding:'7px 12px',background:'#1d4ed8',color:'#ffffff',textAlign:'center',width:'18%',fontSize:12}}>QTY (PCS)</th>
 
-            <th style={{border:'1px solid #bbb',padding:'7px 12px',background:'#dbeafe',textAlign:'right',width:'18%',fontSize:12}}>AMOUNT</th>
+            <th style={{border:'1px solid #1d4ed8',padding:'7px 12px',background:'#1d4ed8',color:'#ffffff',textAlign:'right',width:'18%',fontSize:12}}>AMOUNT</th>
 
           </tr>
 
@@ -1082,11 +1131,29 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
         <tbody>
 
+          {salaryType==='Daily Wage'&&(
+            <tr>
+              <td style={{border:'1px solid #e2e8f0',padding:'7px 10px',textAlign:'center',fontSize:13}}>1</td>
+              <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',fontWeight:600,fontSize:13}}>Daily Wage ({money(dailyWageRate)} / day × {workedDaysCount} {workedDaysCount===1?'day':'days'})</td>
+              <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'center',fontSize:13}}>{workedDaysCount} {workedDaysCount===1?'day':'days'} × {money(dailyWageRate)}</td>
+              <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'right',fontSize:13}}>Rs. {dailyWageRate*workedDaysCount}</td>
+            </tr>
+          )}
+
+          {salaryType==='Fixed Monthly'&&(
+            <tr>
+              <td style={{border:'1px solid #e2e8f0',padding:'7px 10px',textAlign:'center',fontSize:13}}>1</td>
+              <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',fontWeight:600,fontSize:13}}>Fixed Monthly Salary{leaveDeductionAmount>0?` (less ${money(leaveDeductionAmount)} leave deduction)`:''}</td>
+              <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'center',fontSize:13}}>{workedDaysCount} {workedDaysCount===1?'day':'days'}</td>
+              <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'right',fontSize:13}}>Rs. {Math.max(0,fixedMonthlySalary-leaveDeductionAmount)}</td>
+            </tr>
+          )}
+
           {summary.map((row, i) => (
 
             <tr key={i}>
 
-              <td style={{border:'1px solid #e2e8f0',padding:'7px 10px',textAlign:'center',fontSize:13}}>{i + 1}</td>
+              <td style={{border:'1px solid #e2e8f0',padding:'7px 10px',textAlign:'center',fontSize:13}}>{i + 1 + (salaryType==='Piece Rate'?0:1)}</td>
 
               <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',fontWeight:600,fontSize:13}}>{row.name}</td>
 
@@ -1100,14 +1167,14 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
           {otAmountTotal > 0 && (
             <tr>
-              <td style={{border:'1px solid #e2e8f0',padding:'7px 10px',textAlign:'center',fontSize:13}}>{summary.length + 1}</td>
+              <td style={{border:'1px solid #e2e8f0',padding:'7px 10px',textAlign:'center',fontSize:13}}>{summary.length + 1 + (salaryType==='Piece Rate'?0:1)}</td>
               <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',fontWeight:600,fontSize:13}}>Overtime (OT)</td>
               <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'center',fontSize:13}}>{otHoursTotal} hrs</td>
               <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'right',fontSize:13}}>Rs. {otAmountTotal}</td>
             </tr>
           )}
 
-          {!summary.length && !otAmountTotal && (
+          {!summary.length && !otAmountTotal && salaryType==='Piece Rate' && (
 
             <tr><td colSpan={4} style={{border:'1px solid #e2e8f0',padding:'12px',textAlign:'center',color:'#64748b'}}>No work entries found for this period.</td></tr>
 
@@ -1117,7 +1184,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
             <td colSpan={2} style={{border:'1px solid #bbb',padding:'8px 12px',textAlign:'right',fontWeight:700,fontSize:13}}>Total Work Operations:</td>
 
-            <td style={{border:'1px solid #bbb',padding:'8px 12px',textAlign:'center',fontWeight:700,fontSize:13}}>{totalProduction} pcs{otHoursTotal > 0 ? ` + ${otHoursTotal} OT hrs` : ''}</td>
+            <td style={{border:'1px solid #bbb',padding:'8px 12px',textAlign:'center',fontWeight:700,fontSize:13}}>{salaryType==='Daily Wage'?`${workedDaysCount} days × ${money(dailyWageRate)}`:salaryType==='Fixed Monthly'?`${workedDaysCount} days`:`${totalProduction} pcs`}{otHoursTotal > 0 ? ` + ${otHoursTotal} OT hrs` : ''}</td>
 
             <td style={{border:'1px solid #bbb',padding:'8px 12px',textAlign:'right',fontWeight:700,fontSize:13,color:'#15803d'}}>Rs. {totalWork}</td>
 
@@ -1227,9 +1294,9 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   const filteredSalaryHistory = useMemo(() => {
 
-    return salaryHistory.filter(s => (!employeeId || s.employeeId === employeeId) && typeof s.gross === 'number');
+    return salaryHistory.filter(s => (!employeeId || s.employeeId === employeeId) && matchesUnit(s.employeeId, s.unit) && typeof s.gross === 'number');
 
-  }, [salaryHistory, employeeId]);
+  }, [salaryHistory, employeeId, multiUnit, garmentUnitFilter, employees]);
 
 
 
@@ -1286,6 +1353,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
       gross:totalWork,
       otHours:otHoursTotal||undefined,
       otAmount:otAmountTotal||undefined,
+      unit:selectedEmp?.unit,
       openingAdvance,
       advanceDuring,
       pendingAdvance,
@@ -1302,6 +1370,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
     const openSmsAfter=payModalOpen&&payModalSms;
     setSalaryHistory(current=>[record,...current]);
     setLastGeneratedSalary(record);
+    payModalSnapshotRef.current=null;
     setPayModalOpen(false);
     setPayModalRemarks('');
     setSalarySaved(true);
@@ -1311,7 +1380,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
 
 
-  const paySalary=()=>{if(payLock.current)return;payLock.current=true;window.setTimeout(()=>{payLock.current=false},800);if(netPayable<=0)return;if(salaryHistory.some(s=>s.employeeId===employeeId&&s.from===from&&s.to===to)){setConfirmRecordAgain(true);return}recordSalary()};
+  const paySalary=()=>{if(payLock.current)return;payLock.current=true;window.setTimeout(()=>{payLock.current=false},800);if(totalWork<=0&&safeRecover<=0&&roundOffAdjustment<=0)return;if(salaryHistory.some(s=>s.employeeId===employeeId&&s.from===from&&s.to===to)){setConfirmRecordAgain(true);return}recordSalary()};
 
   const confirmMasterDelete=async()=>{
     if(!deleteTarget)return;
@@ -1441,14 +1510,23 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
       <button type="button" role="tab" aria-selected={workSubTab==='summary'} className={workSubTab==='summary'?'active':''} onClick={()=>setWorkSubTab('summary')}>Staff work summary</button>
     </div>}
 
-    {wageTab==='salary'&&<div className="inventory-line-tabs work-entry-tabs" role="tablist" aria-label="Salary views">
-      <button type="button" role="tab" aria-selected={salarySubTab==='individual'} className={salarySubTab==='individual'?'active':''} onClick={()=>setSalarySubTab('individual')}>Individual Salary Calculation</button>
-      <button type="button" role="tab" aria-selected={salarySubTab==='payable'} className={salarySubTab==='payable'?'active':''} onClick={()=>setSalarySubTab('payable')}>All Staff Payable &amp; Print</button>
+    {wageTab!=='masters'&&!(wageTab==='work'&&workSubTab==='entry')&&<div className="filterbar salary-filter compact-wage-filter" style={{flexDirection:'column',alignItems:'stretch',gap:10}}>
+      <div style={{display:'grid',gridTemplateColumns:multiUnit?'1.15fr 0.9fr 0.95fr 1.25fr 0.9fr 0.9fr':'0.95fr 1fr 1.35fr 0.95fr 0.95fr',gap:10,alignItems:'end',width:'100%'}}>
+        {multiUnit&&<label style={{minWidth:0}}>Garment Unit<select value={garmentUnitFilter} onChange={e=>{const u=e.target.value;setGarmentUnitFilter(u);if(employeeId){const cur=employees.find(x=>x.id===employeeId);const ok=u==='All'||(u==='__unassigned__'?!cur?.unit:cur?.unit===u);if(!ok){setEmployeeId('');setWorkForm(f=>({...f,employeeId:''}));}}}}><option value="All">All Units</option>{unitSettings.units.map(u=><option key={u} value={u}>{u}</option>)}<option value="__unassigned__">Unassigned</option></select></label>}
+        <label style={{minWidth:0}}>Role / Type<select value={roleFilter} onChange={e=>{const r=e.target.value;setRoleFilter(r);if(employeeId){const cur=employees.find(x=>x.id===employeeId);if(r!=='All'&&(cur?.type||'Staff')!==r){setEmployeeId('');setWorkForm(f=>({...f,employeeId:''}));}}}}><option value="All">All Roles</option>{roleFilterOptions.map(role=><option key={role} value={role}>{role}</option>)}</select></label>
+        <label style={{minWidth:0}}>Search Staff<input type="text" placeholder="Search by name..." value={employeeSearch} onChange={e=>setEmployeeSearch(e.target.value)} style={{minWidth:0}}/></label>
+        <label style={{minWidth:0}}>Employee<select value={employeeId} onChange={e=>{const id=e.target.value;setEmployeeId(id);setWorkForm(f=>({...f,employeeId:id}));}}><option value="">All Staff / Select employee</option>{filteredActiveStaff.map(e=><option value={e.id} key={e.id}>{e.name} ({e.type||'Staff'})</option>)}</select></label>
+        <label style={{minWidth:0}}>From<input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label>
+        <label style={{minWidth:0}}>To<input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label>
+      </div>
+      {((wageTab==='work'&&workSubTab==='overtime')||wageTab==='advance'||(wageTab==='salary'&&salarySubTab==='individual'))&&<div style={{display:'flex',flexWrap:'wrap',gap:10,alignItems:'flex-end',justifyContent:'flex-end',width:'100%'}}>
+        {wageTab==='work'&&workSubTab==='overtime'&&<button type="button" className="primary" style={{margin:0}} onClick={()=>{setOtError(null);setOtModalRows([{key:crypto.randomUUID(),date:new Date().toISOString().slice(0,10),employeeId:employeeId||'',hours:0,hourlyRate:employeeId?defaultOtRateFor(employeeId):0,remarks:''}]);}}><Plus size={16}/> Add Overtime (OT)</button>}
+        {wageTab==='advance'&&<button className="primary" style={{margin:0}} onClick={()=>openAdvance()}><Plus size={16}/> Advance Payment</button>}
+        {wageTab==="salary"&&salarySubTab==="individual"&&<>{salaryType==='Fixed Monthly'&&<><label>Leave / Absent Days<input type="number" min="0" style={{width:'90px'}} value={leaveDays} onChange={e=>setLeaveDays(Number(e.target.value))}/></label><label>Leave Deduction Option<select value={leaveDeductionMode} onChange={e=>setLeaveDeductionMode(e.target.value as LeaveDeductionMode)}><option value="None">No Deduction (Full Pay)</option><option value="Auto">Automatic (Sal / 30 per day)</option><option value="Manual">Manual Deduction Entry</option></select></label>{leaveDeductionMode==='Manual'&&<label>Deduct Amount (Rs.)<input type="number" min="0" style={{width:'110px'}} value={manualDeduction} onChange={e=>setManualDeduction(Number(e.target.value))}/></label>}</>}<label>Recover this month<input type="number" min="0" value={recover} onChange={e=>setRecover(Number(e.target.value))}/></label><label>Round Off (Rs.)<input type="number" min="0" step="0.01" value={roundOffAdjustment} onChange={e=>setRoundOffAdjustment(Math.max(0,Number(e.target.value)||0))}/></label><label>Payment mode<select value={mode} onChange={e=>setMode(e.target.value as "Cash"|"UPI"|"Bank")}><option>Cash</option><option>UPI</option><option>Bank</option></select></label><div style={{ marginLeft: 'auto', display: 'flex', gap: '8px', alignItems: 'center', flexShrink: 0 }}><button type="button" className="primary" style={{ margin: 0, whiteSpace: 'nowrap' }} onClick={()=>setShowWorkBreakdown(v=>!v)}><Calculator size={16}/> Calculate salary</button><button type="button" className={payModalOpen||showSalaryPayment ? "primary" : "outline"} style={{ margin: 0, whiteSpace: 'nowrap' }} onClick={()=>{if(!employeeId){return;}openPayModal();}} title="Open Salary payment popup"><ReceiptText size={16}/> Salary payment screen</button></div></>}
+      </div>}
     </div>}
 
-    {wageTab!=='masters'&&<div className="filterbar salary-filter compact-wage-filter"><label>Employee<select value={employeeId} onChange={e=>{const id=e.target.value;setEmployeeId(id);setWorkForm(f=>({...f,employeeId:id}));}}><option value="">All Staff / Select employee</option>{activeStaff.map(e=><option value={e.id} key={e.id}>{e.name}</option>)}</select></label><label>From<input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label><label>To<input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label>{wageTab==='work'&&workSubTab==='overtime'&&<button type="button" className="primary" onClick={()=>{setOtError(null);setOtModalRows([{key:crypto.randomUUID(),date:new Date().toISOString().slice(0,10),employeeId:employeeId||'',hours:0,hourlyRate:employeeId?defaultOtRateFor(employeeId):0,remarks:''}]);}}><Plus size={16}/> Add Overtime (OT)</button>}{wageTab==='advance'&&<button className="primary" onClick={()=>openAdvance()}><Plus size={16}/> Advance Payment</button>}{wageTab==="salary"&&salarySubTab==="individual"&&<>{salaryType==='Fixed Monthly'&&<><label>Leave / Absent Days<input type="number" min="0" style={{width:'90px'}} value={leaveDays} onChange={e=>setLeaveDays(Number(e.target.value))}/></label><label>Leave Deduction Option<select value={leaveDeductionMode} onChange={e=>setLeaveDeductionMode(e.target.value as LeaveDeductionMode)}><option value="None">No Deduction (Full Pay)</option><option value="Auto">Automatic (Sal / 30 per day)</option><option value="Manual">Manual Deduction Entry</option></select></label>{leaveDeductionMode==='Manual'&&<label>Deduct Amount (Rs.)<input type="number" min="0" style={{width:'110px'}} value={manualDeduction} onChange={e=>setManualDeduction(Number(e.target.value))}/></label>}</>}<label>Recover this month<input type="number" min="0" value={recover} onChange={e=>setRecover(Number(e.target.value))}/></label><label>Round Off (Rs.)<input type="number" min="0" step="0.01" value={roundOffAdjustment} onChange={e=>setRoundOffAdjustment(Math.max(0,Number(e.target.value)||0))}/></label><label>Payment mode<select value={mode} onChange={e=>setMode(e.target.value as "Cash"|"UPI"|"Bank")}><option>Cash</option><option>UPI</option><option>Bank</option></select></label><div style={{ marginLeft: 'auto', display: 'flex', gap: '8px', alignItems: 'center', flexShrink: 0 }}><button type="button" className="primary" style={{ margin: 0, whiteSpace: 'nowrap' }} onClick={()=>setShowWorkBreakdown(v=>!v)}><Calculator size={16}/> Calculate salary</button><button type="button" className={payModalOpen||showSalaryPayment ? "primary" : "outline"} style={{ margin: 0, whiteSpace: 'nowrap' }} onClick={()=>{if(!employeeId){return;}setPayModalDate(new Date().toISOString().slice(0,10));setPayModalRemarks('');setPayModalSms(false);setPayModalOpen(true);}} title="Open Salary payment popup"><ReceiptText size={16}/> Salary payment screen</button></div></>}</div>}
-
-    {wageTab==='work'&&workSubTab==='summary'&&<StaffWorkPaySummary mode="work" employees={employees} workEntries={workEntries} workTypes={workTypes} advances={advances} salaryHistory={salaryHistory} attendance={attendance} overtimeEntries={overtimeEntries} company={company} employeeId={employeeId} from={from} to={to} />}
+    {wageTab==='work'&&workSubTab==='summary'&&<StaffWorkPaySummary mode="work" employees={unitFilteredEmployees} workEntries={workEntries} workTypes={workTypes} advances={advances} salaryHistory={salaryHistory} attendance={attendance} overtimeEntries={overtimeEntries} company={company} unitLabel={multiUnit&&garmentUnitFilter!=='All'&&garmentUnitFilter!=='__unassigned__'?garmentUnitFilter:(multiUnit&&employeeId?employees.find(e=>e.id===employeeId)?.unit:undefined)} employeeId={employeeId} from={from} to={to} />}
 
     {wageTab==='work'&&workSubTab==='entry'&&(()=>{
       const updateRow=(key:string,patch:Partial<WorkRowDraft>)=>setWorkEntryRows(rows=>rows.map(r=>r.key===key?{...r,...patch}:r));
@@ -1459,8 +1537,9 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
         <div className="cardhead"><div><h2>Daily work entry</h2><p>Add one or multiple completed work entries for a staff member.</p></div><ClipboardList size={18}/></div>
         {jobWork&&jobWork.jobs.some(job=>jobStatus(job)!=='Completed')&&<div className="work-job-fields"><label>Job Card (optional)<select value={workJobId} onChange={e=>{setWorkJobId(e.target.value);setWorkOperationId('');setWorkLinkMessage('')}}><option value="">General work</option>{jobWork.jobs.filter(job=>jobStatus(job)!=='Completed').map(job=><option key={job.id} value={job.id}>{job.reference} · {job.party||'Common Stock'} · {job.garment} / {job.size}{job.colour?` / ${job.colour}`:''}</option>)}</select></label>{selectedWorkJob&&<label>Job operation<select value={workOperationId} onChange={e=>{const operation=availableOperations.find(row=>row.id===e.target.value);setWorkOperationId(e.target.value);const workType=activeWorkTypes.find(row=>row.id===operation?.workTypeId||row.name.toLowerCase()===operation?.name.toLowerCase());setWorkEntryRows(rows=>rows.map((r,i)=>i===0?{...r,workTypeId:workType?.id||''}:r))}}><option value="">Select operation</option>{availableOperations.map(operation=><option key={operation.id} value={operation.id}>{operation.name} — {operationAvailable(selectedWorkJob,operation.id,workForm.date)} available now / {operation.target-operationCompleted(selectedWorkJob,operation.id)} remaining</option>)}</select></label>}{selectedWorkJob&&<p className="work-job-details">{selectedWorkJob.party||'Common Stock'} · {selectedWorkJob.garment} / {selectedWorkJob.size}{selectedWorkJob.colour?` / ${selectedWorkJob.colour}`:''} · Saved work updates job progress and salary together. Enter each completion once.</p>}</div>}
         {workLinkMessage&&<p className="stock-form-error" role="alert">{workLinkMessage}</p>}
-        <div className="compact-work-meta">
+        <div className="compact-work-meta" style={multiUnit?{gridTemplateColumns:'repeat(3,minmax(0,1fr))'}:undefined}>
           <label>Date<input type="date" value={workForm.date} onChange={e=>setWorkForm({...workForm,date:e.target.value})}/></label>
+          {multiUnit&&<label>Garment Unit<select value={garmentUnitFilter} onChange={e=>{const u=e.target.value;setGarmentUnitFilter(u);if(workForm.employeeId){const cur=employees.find(x=>x.id===workForm.employeeId);const ok=u==='All'||(u==='__unassigned__'?!cur?.unit:cur?.unit===u);if(!ok){setWorkForm(f=>({...f,employeeId:''}));setEmployeeId('');}}}}><option value="All">All Units</option>{unitSettings.units.map(u=><option key={u} value={u}>{u}</option>)}<option value="__unassigned__">Unassigned</option></select></label>}
           <label>Employee<select value={workForm.employeeId} onChange={e=>{const id=e.target.value;setWorkForm({...workForm,employeeId:id});setEmployeeId(id);if(entryOtDraft)setEntryOtDraft(prev=>prev?{...prev,hourlyRate:defaultOtRateFor(id)}:prev);}}><option value="">Select employee</option>{activeStaff.map(e=><option value={e.id} key={e.id}>{e.name}</option>)}</select></label>
         </div>
         <div className="compact-work-rows">
@@ -1504,7 +1583,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
     })()}
 
     {wageTab==='work'&&workSubTab==='overtime'&&(()=>{
-      const filteredOt=overtimeEntries.filter(ot=>(!employeeId||ot.employeeId===employeeId)&&inRange(ot.date,from,to));
+      const filteredOt=overtimeEntries.filter(ot=>(!employeeId||ot.employeeId===employeeId)&&matchesUnit(ot.employeeId)&&inRange(ot.date,from,to));
       const totalHours=Math.round(filteredOt.reduce((s,ot)=>s+ot.hours,0)*100)/100;
       const totalAmt=Math.round(filteredOt.reduce((s,ot)=>s+ot.amount,0)*100)/100;
       const staffCount=new Set(filteredOt.map(ot=>ot.employeeId)).size;
@@ -1541,7 +1620,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
         <Table paged sortable title="Overtime (OT) History" copy="Hourly overtime entries in the selected date range" headers={['DATE','EMPLOYEE','OT HOURS','HOURLY RATE','AMOUNT','REMARKS']} rows={filteredOt.map(ot=>[displayDate(ot.date),employees.find(e=>e.id===ot.employeeId)?.name||ot.employeeId,`${ot.hours} hrs`,money(ot.hourlyRate),money(ot.amount),ot.remarks||'-'])} actions={cells=>{
           const idx=filteredOt.findIndex(ot=>displayDate(ot.date)===cells[0]&&(employees.find(e=>e.id===ot.employeeId)?.name||ot.employeeId)===cells[1]&&`${ot.hours} hrs`===cells[2]&&money(ot.amount)===cells[4]);
           const ot=idx>=0?filteredOt[idx]:undefined;
-          return ot?<div style={{display:'flex',gap:6}}><button type="button" className="outline mini-action" onClick={()=>setEditOt({...ot})}><Pencil size={13}/> Edit</button><button type="button" className="outline mini-action danger" onClick={()=>setDeleteOt(ot)}><Trash2 size={13}/> Delete</button></div>:null;
+          return ot?<div style={{display:'flex',gap:6}}><button type="button" className="outline mini-action" onClick={()=>{const paid=paidSlipForEntry(ot.employeeId,ot.date);if(paid){setWorkProtectedNotice({title:'Cannot Edit Paid Overtime',message:`This overtime entry is already included in recorded salary slip ${paid.id} (${displayDate(paid.from)} to ${displayDate(paid.to)}). Delete that salary slip first if you need to edit it.`});return;}setEditOt({...ot});}}><Pencil size={13}/> Edit</button><button type="button" className="outline mini-action danger" onClick={()=>{const paid=paidSlipForEntry(ot.employeeId,ot.date);if(paid){setWorkProtectedNotice({title:'Cannot Delete Paid Overtime',message:`This overtime entry is already included in recorded salary slip ${paid.id} (${displayDate(paid.from)} to ${displayDate(paid.to)}). Delete that salary slip first if you need to delete it.`});return;}setDeleteOt(ot);}}><Trash2 size={13}/> Delete</button></div>:null;
         }}/>
         {otModalRows&&createPortal((()=>{
           const modalHours=Math.round(otModalRows.reduce((s,r)=>s+(Number(r.hours)||0),0)*100)/100;
@@ -1594,9 +1673,65 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
     {confirmAdvanceDelete&&createPortal(<div className="stock-modal-overlay advance-modal-overlay"><article className="card advance-entry-modal advance-delete-confirm" role="alertdialog" aria-modal="true" aria-label="Confirm advance deletion" onClick={event=>event.stopPropagation()}><h2>Delete advance?</h2><p>Delete {confirmAdvanceDelete.id} for {money(confirmAdvanceDelete.amount)}?</p><button className="outline" onClick={()=>setConfirmAdvanceDelete(null)}>Cancel</button><button className="primary" onClick={()=>{if(advanceUsed(confirmAdvanceDelete)){setAdvanceNotice('This advance is already used in a recorded salary and cannot be deleted.');}else{setAdvances(current=>current.filter(row=>row.id!==confirmAdvanceDelete.id));setAdvanceNotice('Advance deleted.');}setConfirmAdvanceDelete(null);}}>Delete</button></article></div>,document.body)}
 
-    {wageTab==='advance'&&<section className="advance-history-view"><p role="status">{advanceNotice}</p><Table paged sortable title="Advance payment history" copy="Employee advances in the selected date range" headers={['ADVANCE','DATE','EMPLOYEE','AMOUNT','MODE','REMARKS']} rows={advances.filter(entry=>(!employeeId||entry.employeeId===employeeId)&&inRange(entry.date,from,to)).map(entry=>[entry.id,entry.date,employees.find(employee=>employee.id===entry.employeeId)?.name||entry.employeeId,money(entry.amount),entry.mode,entry.remarks||'-'])} actions={cells=>{const entry=advances.find(row=>row.id===cells[0]);return entry?<div className="advance-actions"><button className="outline" aria-expanded={advanceAction===entry.id} onClick={event=>{const rect=event.currentTarget.getBoundingClientRect();setAdvanceMenuPos({top:Math.max(8,Math.min(rect.bottom+4,window.innerHeight-135)),left:Math.max(8,Math.min(rect.right-140,window.innerWidth-148))});setAdvanceAction(advanceAction===entry.id?null:entry.id);}}>Actions ▾</button>{advanceAction===entry.id&&createPortal(<div className="advance-menu-backdrop" onClick={()=>setAdvanceAction(null)}><div className="advance-action-menu" style={{position:'fixed',top:advanceMenuPos.top,left:advanceMenuPos.left,right:'auto'}} onClick={event=>event.stopPropagation()}><button onClick={()=>openAdvance(entry,true)}>View</button><button onClick={()=>{if(advanceUsed(entry)){setAdvanceAction(null);setAdvanceNotice('This advance is already used in a recorded salary and cannot be edited.');}else openAdvance(entry);}}>Edit</button><button onClick={()=>deleteAdvance(entry)}>Delete</button></div></div>,document.body)}</div>:null;}}/>{advanceModal&&createPortal(<div className="stock-modal-overlay advance-modal-overlay"><article className="card salary-panel advance-entry-modal" role="dialog" aria-modal="true" aria-label="Advance payment" onClick={event=>event.stopPropagation()}><div className="cardhead"><div><h2>Advance payment</h2><p>Add employee advance here. It is not deducted until recovery is entered in salary.</p></div><WalletCards size={18}/></div><p role="status">{advanceNotice}</p><fieldset className="advance-form" disabled={advanceModal==='view'}><label>Date<input type="date" value={advanceForm.date} onChange={e=>setAdvanceForm({...advanceForm,date:e.target.value})}/></label><label>Employee<select value={advanceForm.employeeId} onChange={e=>setAdvanceForm({...advanceForm,employeeId:e.target.value})}><option value="">Select employee</option>{activeStaff.map(e=><option value={e.id} key={e.id}>{e.name}</option>)}</select></label><label>Advance amount<input type="number" min="0" value={advanceForm.amount} onChange={e=>setAdvanceForm({...advanceForm,amount:Number(e.target.value)})}/></label><label>Payment mode<select value={advanceForm.mode} onChange={e=>setAdvanceForm({...advanceForm,mode:e.target.value as 'Cash'|'UPI'|'Bank'})}><option>Cash</option><option>UPI</option><option>Bank</option></select></label><label className="wide">Remarks<input value={advanceForm.remarks} onChange={e=>setAdvanceForm({...advanceForm,remarks:e.target.value})} placeholder="Optional"/></label></fieldset>{advanceModal!=='view'&&<button className="primary" onClick={addAdvance}><Save size={16}/> {advanceModal==='edit'?'Save changes':'Add advance'}</button>}<button className="outline" onClick={()=>setAdvanceModal(null)}>Close</button></article></div>,document.body)}</section>}
+    {wageTab==='advance'&&(()=>{
+      const filteredAdvs=advances.filter(entry=>(!employeeId||entry.employeeId===employeeId)&&matchesUnit(entry.employeeId)&&inRange(entry.date,from,to));
+      const recoveryMap=new Map<string,{recovered:number;pending:number;records:{slipId:string;paidDate:string;period:string;amount:number}[]}>();
+      const empIds=Array.from(new Set(advances.map(a=>a.employeeId)));
+      for(const empId of empIds){
+        const empAdvs=advances.filter(a=>a.employeeId===empId).slice().sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
+        const empSlips=salaryHistory.filter(s=>s.employeeId===empId&&(s.recover||0)>0).slice().sort((a,b)=>a.paidDate.localeCompare(b.paidDate)||a.id.localeCompare(b.id));
+        const slipRem=empSlips.map(s=>({slip:s,rem:s.recover||0}));
+        for(const adv of empAdvs){
+          let need=adv.amount;
+          const recs:{slipId:string;paidDate:string;period:string;amount:number}[]=[];
+          for(const item of slipRem){
+            if(need<=0)break;
+            if(item.rem<=0)continue;
+            const take=Math.min(need,item.rem);
+            need-=take;item.rem-=take;
+            recs.push({slipId:item.slip.id,paidDate:item.slip.paidDate,period:`${displayDate(item.slip.from)} to ${displayDate(item.slip.to)}`,amount:Math.round(take*100)/100});
+          }
+          const recTotal=Math.round((adv.amount-need)*100)/100;
+          recoveryMap.set(adv.id,{recovered:recTotal,pending:Math.max(0,Math.round(need*100)/100),records:recs});
+        }
+      }
+      const totalAdvPaid=filteredAdvs.reduce((s,a)=>s+a.amount,0);
+      const totalAdvRecovered=filteredAdvs.reduce((s,a)=>s+(recoveryMap.get(a.id)?.recovered||0),0);
+      const totalAdvPending=Math.max(0,Math.round((totalAdvPaid-totalAdvRecovered)*100)/100);
+      const viewingAdvInfo=advanceModal==='view'&&advanceEditId?recoveryMap.get(advanceEditId):undefined;
+      return <section className="advance-history-view">
+        <Stats values={[
+          ['Total Advance Paid',money(totalAdvPaid),`${filteredAdvs.length} advance${filteredAdvs.length===1?'':'s'}`],
+          ['Recovered in Salary',money(totalAdvRecovered),'deducted across slips'],
+          ['Pending Balance',money(totalAdvPending),'remaining to recover'],
+        ]}/>
+        <p role="status">{advanceNotice}</p>
+        <Table paged sortable title="Advance payment history" copy="Employee advances, salary recoveries, and pending balance in the selected date range" headers={['ADVANCE','DATE','EMPLOYEE','ADVANCE PAID','RECOVERED','PENDING BALANCE','MODE','REMARKS']} rows={filteredAdvs.map(entry=>{
+          const info=recoveryMap.get(entry.id)||{recovered:0,pending:entry.amount,records:[]};
+          return [entry.id,entry.date,employees.find(employee=>employee.id===entry.employeeId)?.name||entry.employeeId,money(entry.amount),money(info.recovered),money(info.pending),entry.mode,entry.remarks||'-'];
+        })} actions={cells=>{const entry=advances.find(row=>row.id===cells[0]);return entry?<div className="advance-actions"><button className="outline" aria-expanded={advanceAction===entry.id} onClick={event=>{const rect=event.currentTarget.getBoundingClientRect();setAdvanceMenuPos({top:Math.max(8,Math.min(rect.bottom+4,window.innerHeight-135)),left:Math.max(8,Math.min(rect.right-140,window.innerWidth-148))});setAdvanceAction(advanceAction===entry.id?null:entry.id);}}>Actions ▾</button>{advanceAction===entry.id&&createPortal(<div className="advance-menu-backdrop" onClick={()=>setAdvanceAction(null)}><div className="advance-action-menu" style={{position:'fixed',top:advanceMenuPos.top,left:advanceMenuPos.left,right:'auto'}} onClick={event=>event.stopPropagation()}><button onClick={()=>openAdvance(entry,true)}>View</button><button onClick={()=>{if(advanceUsed(entry)){setAdvanceAction(null);setAdvanceNotice('This advance is already used in a recorded salary and cannot be edited.');}else openAdvance(entry);}}>Edit</button><button onClick={()=>deleteAdvance(entry)}>Delete</button></div></div>,document.body)}</div>:null;}}/>
+        {advanceModal&&createPortal(<div className="stock-modal-overlay advance-modal-overlay"><article className="card salary-panel advance-entry-modal" role="dialog" aria-modal="true" aria-label="Advance payment" onClick={event=>event.stopPropagation()}><div className="cardhead"><div><h2>{advanceModal==='view'?'Advance Payment & Recovery Details':'Advance payment'}</h2><p>{advanceModal==='view'?'Advance amount, salary recovery breakdown, and pending balance.':'Add employee advance here. It is not deducted until recovery is entered in salary.'}</p></div><WalletCards size={18}/></div><p role="status">{advanceNotice}</p><fieldset className="advance-form" disabled={advanceModal==='view'}><label>Date<input type="date" value={advanceForm.date} onChange={e=>setAdvanceForm({...advanceForm,date:e.target.value})}/></label><label>Employee<select value={advanceForm.employeeId} onChange={e=>setAdvanceForm({...advanceForm,employeeId:e.target.value})}><option value="">Select employee</option>{activeStaff.map(e=><option value={e.id} key={e.id}>{e.name}</option>)}</select></label><label>Advance amount<input type="number" min="0" value={advanceForm.amount} onChange={e=>setAdvanceForm({...advanceForm,amount:Number(e.target.value)})}/></label><label>Payment mode<select value={advanceForm.mode} onChange={e=>setAdvanceForm({...advanceForm,mode:e.target.value as 'Cash'|'UPI'|'Bank'})}><option>Cash</option><option>UPI</option><option>Bank</option></select></label><label className="wide">Remarks<input value={advanceForm.remarks} onChange={e=>setAdvanceForm({...advanceForm,remarks:e.target.value})} placeholder="Optional"/></label></fieldset>
+          {advanceModal==='view'&&viewingAdvInfo&&(
+            <div style={{margin:'12px 0'}}>
+              <div style={{display:'flex',gap:12,flexWrap:'wrap',padding:'8px 12px',background:'#f8fafc',border:'1px solid #e2e8f0',borderRadius:8,marginBottom:10,fontSize:13}}>
+                <span>Advance Paid: <strong>{money(advanceForm.amount)}</strong></span>
+                <span>Recovered: <strong style={{color:'#047857'}}>{money(viewingAdvInfo.recovered)}</strong></span>
+                <span>Pending Balance: <strong style={{color:'#b45309'}}>{money(viewingAdvInfo.pending)}</strong></span>
+              </div>
+              <strong style={{display:'block',fontSize:12,marginBottom:6,color:'#334155'}}>Recovery History</strong>
+              {viewingAdvInfo.records.length>0?(
+                <table className="data-table" style={{width:'100%'}}>
+                  <thead><tr><th>SLIP NO.</th><th>PAID DATE</th><th>SALARY PERIOD</th><th style={{textAlign:'right'}}>RECOVERED AMOUNT</th></tr></thead>
+                  <tbody>{viewingAdvInfo.records.map((r,i)=><tr key={i}><td><strong>{r.slipId}</strong></td><td>{displayDate(r.paidDate)}</td><td>{r.period}</td><td style={{textAlign:'right'}}><strong>{money(r.amount)}</strong></td></tr>)}</tbody>
+                </table>
+              ):<p style={{fontSize:12,color:'#64748b',margin:0}}>No salary recoveries recorded for this advance yet.</p>}
+            </div>
+          )}
+          {advanceModal!=='view'&&<button className="primary" onClick={addAdvance}><Save size={16}/> {advanceModal==='edit'?'Save changes':'Add advance'}</button>}<button className="outline" onClick={()=>setAdvanceModal(null)}>Close</button></article></div>,document.body)}
+      </section>;
+    })()}
 
-    {wageTab==='salary'&&salarySubTab==='payable'&&<StaffWorkPaySummary mode="salary" employees={employees} workEntries={workEntries} workTypes={workTypes} advances={advances} salaryHistory={salaryHistory} attendance={attendance} overtimeEntries={overtimeEntries} company={company} employeeId={employeeId} from={from} to={to} onShowSalary={id=>{setEmployeeId(id);setWorkForm(f=>({...f,employeeId:id}));setSalarySubTab('individual');setShowWorkBreakdown(true);setShowSalaryPayment(false);}} onPaySalary={id=>{setEmployeeId(id);setWorkForm(f=>({...f,employeeId:id}));setPayModalDate(new Date().toISOString().slice(0,10));setPayModalRemarks('');setPayModalSms(false);setPayModalOpen(true);}} onViewSlip={slip=>setViewHistory(slip)} onPrintBreakdown={(id,withRate)=>{setEmployeeId(id);setWorkForm(f=>({...f,employeeId:id}));setBreakdownShowRate(withRate);setShowWorkBreakdownPrint(true);}} onSendSms={openExternalSalarySms} />}
+    {wageTab==='salary'&&<StaffWorkPaySummary mode="salary" employees={unitFilteredEmployees} workEntries={workEntries} workTypes={workTypes} advances={advances} salaryHistory={salaryHistory} attendance={attendance} overtimeEntries={overtimeEntries} company={company} unitLabel={multiUnit&&garmentUnitFilter!=='All'&&garmentUnitFilter!=='__unassigned__'?garmentUnitFilter:(multiUnit&&employeeId?employees.find(e=>e.id===employeeId)?.unit:undefined)} employeeId={employeeId} from={from} to={to} onPaySalary={id=>{setEmployeeId(id);setWorkForm(f=>({...f,employeeId:id}));openPayModal();}} onViewSlip={slip=>setViewHistory(slip)} onPrintBreakdown={(id,withRate)=>{setEmployeeId(id);setWorkForm(f=>({...f,employeeId:id}));setBreakdownShowRate(withRate);setShowWorkBreakdownPrint(true);}} onSendSms={openExternalSalarySms} />}
 
     {wageTab==='salary'&&salarySubTab==='individual'&&<>
 
@@ -2597,9 +2732,9 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
     <div className="form-title">
       <div>
         <h3>Pay Salary — {employee.name} ({employee.id})</h3>
-        <p>{salaryType} · Period {from} to {to} · {totalProduction} pcs completed</p>
+        <p>{salaryType} · Period {from} to {to} · {totalProduction} pcs completed{otHoursTotal>0?` · ${otHoursTotal} OT hrs`:''}</p>
       </div>
-      <button type="button" className="outline" onClick={()=>setPayModalOpen(false)}>Close</button>
+      <button type="button" className="outline" onClick={cancelPayModal}>Close</button>
     </div>
     <div style={{padding:'16px 20px'}}>
       <div style={{display:'grid',gridTemplateColumns:'repeat(5,minmax(0,1fr))',gap:10,padding:'12px 14px',background:'#f8fafc',border:'1px solid #dbeafe',borderRadius:10,marginBottom:16}}>
@@ -2610,6 +2745,11 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
         <div><small style={{display:'block',fontSize:11,color:'#64748b'}}>Net Payable</small><strong style={{fontSize:14,color:'#047857'}}>{money(netPayable)}</strong></div>
       </div>
       <div className="form-grid">
+        {salaryType==='Fixed Monthly'&&<>
+          <label>Leave / Absent Days<input type="number" min="0" value={leaveDays} onChange={e=>setLeaveDays(Number(e.target.value))}/></label>
+          <label>Leave Deduction Option<select value={leaveDeductionMode} onChange={e=>setLeaveDeductionMode(e.target.value as LeaveDeductionMode)}><option value="None">No Deduction (Full Pay)</option><option value="Auto">Automatic (Sal / 30 per day)</option><option value="Manual">Manual Deduction Entry</option></select></label>
+          {leaveDeductionMode==='Manual'&&<label>Deduct Amount (Rs.)<input type="number" min="0" value={manualDeduction} onChange={e=>setManualDeduction(Number(e.target.value))}/></label>}
+        </>}
         <label>Recover Advance (Rs.)<input type="number" min="0" value={recover} onChange={e=>setRecover(Number(e.target.value))}/></label>
         <label>Round Off (Rs.)<input type="number" min="0" step="0.01" value={roundOffAdjustment} onChange={e=>setRoundOffAdjustment(Math.max(0,Number(e.target.value)||0))}/></label>
         <label>Paying Now (Rs.)<input readOnly value={netPayable.toFixed(2)}/></label>
@@ -2620,8 +2760,8 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
       <label style={{display:'inline-flex',alignItems:'center',gap:8,fontSize:13,color:'#334155',marginTop:10,cursor:'pointer'}}><input type="checkbox" checked={payModalSms} onChange={e=>setPayModalSms(e.target.checked)}/> Open Salary Slip &amp; SMS preview after saving</label>
     </div>
     <div className="form-actions" style={{padding:'12px 20px',borderTop:'1px solid #e2e8f0',margin:0}}>
-      <button type="button" className="outline" onClick={()=>setPayModalOpen(false)}>Cancel</button>
-      <button type="button" className="primary" disabled={netPayable<=0} onClick={paySalary}><Save size={15}/> Save Payment &amp; Generate Slip</button>
+      <button type="button" className="outline" onClick={cancelPayModal}>Cancel</button>
+      <button type="button" className="primary" disabled={totalWork<=0&&safeRecover<=0&&roundOffAdjustment<=0} onClick={paySalary}><Save size={15}/> Save Payment &amp; Generate Slip</button>
     </div>
   </section></div>,document.body)}
 
@@ -2635,11 +2775,11 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   {viewHistory&&<PrintPreview extra={<SalarySmsAction payment={viewHistory} name={employees.find(e=>e.id===viewHistory.employeeId)?.name||viewHistory.employeeId} phone={employees.find(e=>e.id===viewHistory.employeeId)?.mobile} companyName={company.name}/>} doc={slipDoc(viewHistory as SalaryPayment)} onClose={()=>setViewHistory(null)}/>}
 
-  {viewEntry&&<div className="stock-modal-overlay" onClick={()=>setViewEntry(null)}><article className="card measurement-form detail-modal" onClick={e=>e.stopPropagation()}><div className="form-title"><div><h2>Work entry details</h2><p>{employee.name} • {viewEntry.date}</p></div><button className="outline" onClick={()=>setViewEntry(null)}>Close</button></div><div className="detail-grid"><div><span>Date</span><strong>{viewEntry.date}</strong></div><div><span>Employee</span><strong>{employee.name}</strong></div><div><span>Work type</span><strong>{workTypeCode(viewEntry.workType)} - {viewEntry.workType.name}</strong></div><div><span>Quantity</span><strong>{viewEntry.quantity}</strong></div><div><span>Rate</span><strong>{money(viewEntry.workType.rate)}</strong></div><div><span>Amount</span><strong>{money(viewEntry.amount)}</strong></div><div><span>Remarks</span><strong>{viewEntry.remarks||'-'}</strong></div></div><div className="form-actions"><button className="primary" onClick={()=>setViewEntry(null)}>Close</button></div></article></div>}
+  {viewEntry&&createPortal(<div className="stock-modal-overlay" onClick={()=>setViewEntry(null)}><article className="card measurement-form detail-modal" onClick={e=>e.stopPropagation()}><div className="form-title"><div><h2>Work entry details</h2><p>{employees.find(e=>e.id===viewEntry.employeeId)?.name||viewEntry.employeeId} • {viewEntry.date}</p></div><button className="outline" onClick={()=>setViewEntry(null)}>Close</button></div><div className="detail-grid"><div><span>Date</span><strong>{viewEntry.date}</strong></div><div><span>Employee</span><strong>{employees.find(e=>e.id===viewEntry.employeeId)?.name||viewEntry.employeeId}</strong></div><div><span>Work type</span><strong>{workTypeCode(viewEntry.workType)} - {viewEntry.workType.name}</strong></div><div><span>Quantity</span><strong>{viewEntry.quantity}</strong></div><div><span>Rate</span><strong>{money(viewEntry.workType.rate)}</strong></div><div><span>Amount</span><strong>{money(viewEntry.amount)}</strong></div><div><span>Remarks</span><strong>{viewEntry.remarks||'-'}</strong></div></div><div className="form-actions"><button className="primary" onClick={()=>setViewEntry(null)}>Close</button></div></article></div>,document.body)}
 
-  {editEntry&&editForm&&<div className="stock-modal-overlay"><article className="card measurement-form entry-modal" onClick={e=>e.stopPropagation()}><div className="form-title"><div><h2>Edit work entry</h2><p>Update the entry for {employee.name}. Salary totals update on save.</p></div><button className="outline" onClick={()=>{setEditEntry(null);setEditForm(null)}}>Close</button></div><div className="form-grid"><label>Date<input type="date" value={editForm.date} onChange={e=>setEditForm({...editForm,date:e.target.value})}/></label><label>Work type<select disabled={!!editEntry.jobId} value={editForm.workTypeId} onChange={e=>setEditForm({...editForm,workTypeId:e.target.value})}>{workTypes.map(wt=><option value={wt.id} key={wt.id}>{workTypeCode(wt)} - {wt.name} - {money(wt.rate)} / {wt.unit}</option>)}</select></label><label>Quantity<input type="number" min="0" value={editForm.quantity} onChange={e=>setEditForm({...editForm,quantity:Number(e.target.value)})}/></label><label>Rate<div className="readonly-field">{money(editEntry?.rateSnapshot??editWorkType?.rate??0)}</div></label><label>Amount<div className="readonly-field"><strong>{money(editAmount)}</strong></div></label><label className="wide">Remarks<input disabled={!!editEntry.jobId} value={editForm.remarks} onChange={e=>setEditForm({...editForm,remarks:e.target.value})} placeholder="Batch, order, or notes"/></label></div>{editEntry.jobId&&<label>Correction reason<input value={correctionReason} onChange={e=>setCorrectionReason(e.target.value)}/></label>}{workLinkMessage&&<p role="alert">{workLinkMessage}</p>}<div className="form-actions"><button className="outline" onClick={()=>{setEditEntry(null);setEditForm(null)}}>Cancel</button><button className="primary" disabled={!editForm.workTypeId||editForm.quantity<=0} onClick={saveEditedEntry}><Save size={14}/> Update entry</button></div></article></div>}
+  {editEntry&&editForm&&createPortal(<div className="stock-modal-overlay"><article className="card measurement-form entry-modal" onClick={e=>e.stopPropagation()}><div className="form-title"><div><h2>Edit work entry</h2><p>Update the entry for {employees.find(e=>e.id===editEntry.employeeId)?.name||editEntry.employeeId}. Salary totals update on save.</p></div><button className="outline" onClick={()=>{setEditEntry(null);setEditForm(null)}}>Close</button></div><div className="form-grid"><label>Date<input type="date" value={editForm.date} onChange={e=>setEditForm({...editForm,date:e.target.value})}/></label><label>Work type<select disabled={!!editEntry.jobId} value={editForm.workTypeId} onChange={e=>setEditForm({...editForm,workTypeId:e.target.value})}>{workTypes.map(wt=><option value={wt.id} key={wt.id}>{workTypeCode(wt)} - {wt.name} - {money(wt.rate)} / {wt.unit}</option>)}</select></label><label>Quantity<input type="number" min="0" value={editForm.quantity} onChange={e=>setEditForm({...editForm,quantity:Number(e.target.value)})}/></label><label>Rate<div className="readonly-field">{money(editEntry?.rateSnapshot??editWorkType?.rate??0)}</div></label><label>Amount<div className="readonly-field"><strong>{money(editAmount)}</strong></div></label><label className="wide">Remarks<input disabled={!!editEntry.jobId} value={editForm.remarks} onChange={e=>setEditForm({...editForm,remarks:e.target.value})} placeholder="Batch, order, or notes"/></label></div>{editEntry.jobId&&<label>Correction reason<input value={correctionReason} onChange={e=>setCorrectionReason(e.target.value)}/></label>}{workLinkMessage&&<p role="alert">{workLinkMessage}</p>}<div className="form-actions"><button className="outline" onClick={()=>{setEditEntry(null);setEditForm(null)}}>Cancel</button><button className="primary" disabled={!editForm.workTypeId||editForm.quantity<=0} onClick={saveEditedEntry}><Save size={14}/> Update entry</button></div></article></div>,document.body)}
 
-  {deleteEntry&&<div className="salary-modal-overlay"><div className="salary-modal confirm-dialog" onClick={e=>e.stopPropagation()}><div className="confirm-icon"><Trash2 size={26}/></div><h3>Delete work entry?</h3><p>This permanently removes the work entry for <strong>{employee.name}</strong> on <strong>{deleteEntry.date}</strong> — <strong>{workTypeCode(deleteEntry.workType)} - {deleteEntry.workType.name}</strong>, qty <strong>{deleteEntry.quantity}</strong>. Salary totals will update.</p>{deleteEntry.jobId&&<label>Correction reason<input value={correctionReason} onChange={e=>setCorrectionReason(e.target.value)}/></label>}{workLinkMessage&&<p role="alert">{workLinkMessage}</p>}<div className="salary-modal-actions"><button className="outline" onClick={()=>setDeleteEntry(null)}>Cancel</button><button className="danger-btn" onClick={confirmDeleteEntry}><Trash2 size={14}/> Delete entry</button></div></div></div>}
+  {deleteEntry&&createPortal(<div className="salary-modal-overlay"><div className="salary-modal confirm-dialog" onClick={e=>e.stopPropagation()}><div className="confirm-icon"><Trash2 size={26}/></div><h3>Delete work entry?</h3><p>This permanently removes the work entry for <strong>{employees.find(e=>e.id===deleteEntry.employeeId)?.name||deleteEntry.employeeId}</strong> on <strong>{deleteEntry.date}</strong> — <strong>{workTypeCode(deleteEntry.workType)} - {deleteEntry.workType.name}</strong>, qty <strong>{deleteEntry.quantity}</strong>. Salary totals will update.</p>{deleteEntry.jobId&&<label>Correction reason<input value={correctionReason} onChange={e=>setCorrectionReason(e.target.value)}/></label>}{workLinkMessage&&<p role="alert">{workLinkMessage}</p>}<div className="salary-modal-actions"><button className="outline" onClick={()=>setDeleteEntry(null)}>Cancel</button><button className="danger-btn" onClick={confirmDeleteEntry}><Trash2 size={14}/> Delete entry</button></div></div></div>,document.body)}
 
   {salaryDeleted&&createPortal(<div className="salary-modal-overlay">
     <div className="salary-modal confirm-dialog" role="dialog" aria-modal="true" aria-label="Salary slip deleted" onClick={e=>e.stopPropagation()}>
@@ -2784,6 +2924,8 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
   {editOt&&createPortal(<div className="stock-modal-overlay" onClick={()=>setEditOt(null)}><article className="card measurement-form entry-modal" onClick={e=>e.stopPropagation()}><div className="form-title"><div><h2>Edit Overtime (OT)</h2><p>{employees.find(e=>e.id===editOt.employeeId)?.name||editOt.employeeId}</p></div><button className="outline" onClick={()=>setEditOt(null)}>Close</button></div><div className="form-grid"><label>Date<input type="date" value={editOt.date} onChange={e=>setEditOt({...editOt,date:e.target.value})}/></label><label>OT Hours<input type="number" min="0.25" step="0.25" value={editOt.hours||''} onChange={e=>{const h=Number(e.target.value)||0;setEditOt({...editOt,hours:h,amount:Math.round(h*editOt.hourlyRate*100)/100});}}/></label><label>Hourly Rate (Rs./hr)<input type="number" min="1" step="1" value={editOt.hourlyRate||''} onChange={e=>{const r=Number(e.target.value)||0;setEditOt({...editOt,hourlyRate:r,amount:Math.round(editOt.hours*r*100)/100});}}/></label><label>OT Amount<div className="readonly-field"><strong>{money(editOt.amount)}</strong></div></label><label className="wide">Remarks<input value={editOt.remarks} onChange={e=>setEditOt({...editOt,remarks:e.target.value})}/></label></div><div className="form-actions"><button className="outline" onClick={()=>setEditOt(null)}>Cancel</button><button className="primary" disabled={editOt.hours<=0||editOt.hourlyRate<=0} onClick={()=>{setOvertimeEntries(cur=>cur.map(row=>row.id===editOt.id?editOt:row));setEditOt(null);}}><Save size={14}/> Update OT</button></div></article></div>,document.body)}
 
   {deleteOt&&createPortal(<div className="salary-modal-overlay" onClick={()=>setDeleteOt(null)}><div className="salary-modal confirm-dialog" onClick={e=>e.stopPropagation()}><div className="confirm-icon"><Trash2 size={26}/></div><h3>Delete Overtime Entry?</h3><p>Permanently remove <strong>{deleteOt.hours} hrs</strong> ({money(deleteOt.amount)}) on <strong>{displayDate(deleteOt.date)}</strong>?</p><div className="salary-modal-actions"><button className="outline" onClick={()=>setDeleteOt(null)}>Cancel</button><button className="danger-btn" onClick={()=>{setOvertimeEntries(cur=>cur.filter(row=>row.id!==deleteOt.id));setDeleteOt(null);}}><Trash2 size={14}/> Delete</button></div></div></div>,document.body)}
+
+  {workProtectedNotice&&createPortal(<div className="salary-modal-overlay"><div className="salary-modal confirm-dialog" style={{maxWidth:460}} role="dialog" aria-modal="true" aria-label={workProtectedNotice.title} onClick={e=>e.stopPropagation()}><div className="confirm-icon"><AlertTriangle size={24}/></div><h3>{workProtectedNotice.title}</h3><p>{workProtectedNotice.message}</p><div className="salary-modal-actions"><button type="button" className="primary" onClick={()=>setWorkProtectedNotice(null)}>OK</button></div></div></div>,document.body)}
 
   {salarySmsDraft&&salarySmsTarget&&<SmsComposerModal draft={salarySmsDraft} setDraft={setSalarySmsDraft} onClose={()=>{setSalarySmsDraft(null);setSalarySmsTarget(null);}} onSend={sendExternalSalarySms} sending={salarySmsSending} notice={salarySmsNotice} language={salarySmsLang} onLanguageChange={lang=>{setSalarySmsLang(lang);setSalarySmsDraft({...salarySmsDraft,message:formatSalarySms({employeeName:salarySmsTarget.name,from:salarySmsTarget.from,to:salarySmsTarget.to,gross:salarySmsTarget.gross,recover:salarySmsTarget.recover,roundOffAdjustment:salarySmsTarget.roundOffAdjustment,netPayable:salarySmsTarget.netPayable,mode:salarySmsTarget.mode,companyName:company.name,language:lang})});}}/>}
 
