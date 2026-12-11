@@ -54,7 +54,7 @@ export function StaffWorkPaySummary({
   const [detailEmployeeId, setDetailEmployeeId] = useState<string | null>(null);
   const [showPrint, setShowPrint] = useState(false);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
+  const [pageSize, setPageSize] = useState(10);
   const [showAllBars, setShowAllBars] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'paid'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -110,10 +110,10 @@ export function StaffWorkPaySummary({
       const totalAdv = advances.filter(a => a.employeeId === emp.id && (!to || a.date <= to)).reduce((s, a) => s + a.amount, 0);
       const totalRecovered = salaryHistory.filter(s => s.employeeId === emp.id && (!to || s.to <= to || s.paidDate <= to)).reduce((s, p) => s + (p.recover || 0), 0);
       const pendingAdvance = Math.max(0, totalAdv - totalRecovered);
-      const alreadyPaid = salaryHistory
-        .filter(s => s.employeeId === emp.id && (!to || s.from <= to) && (!from || s.to >= from))
-        .reduce((s, p) => s + (p.netPayable || 0), 0);
-      const payable = mode === 'salary' ? Math.max(0, earned - pendingAdvance - alreadyPaid) : earned;
+      const periodSlips = salaryHistory.filter(s => s.employeeId === emp.id && (!to || s.from <= to) && (!from || s.to >= from));
+      const alreadyPaid = periodSlips.reduce((s, p) => s + (p.netPayable || 0), 0);
+      const periodSettled = periodSlips.reduce((s, p) => s + (p.netPayable || 0) + (p.recover || 0) + (p.roundOffAdjustment || 0) + (p.leaveDeductionAmount || 0), 0);
+      const payable = mode === 'salary' ? (periodSlips.length > 0 ? Math.max(0, earned - periodSettled) : Math.max(0, earned - pendingAdvance)) : earned;
 
       return {
         emp,
@@ -127,6 +127,7 @@ export function StaffWorkPaySummary({
         earned,
         pendingAdvance,
         alreadyPaid,
+        periodSettled,
         payable,
       };
     })
@@ -135,7 +136,7 @@ export function StaffWorkPaySummary({
 
   const visibleStaffRows = staffRows.filter(r => {
     if (mode === 'salary') {
-      const isPaid = r.payable <= 0 && r.alreadyPaid > 0;
+      const isPaid = r.payable <= 0 && (r.alreadyPaid > 0 || r.periodSettled > 0);
       if (statusFilter === 'paid' && !isPaid) return false;
       if (statusFilter === 'pending' && isPaid) return false;
       if (searchQuery.trim()) {
@@ -361,7 +362,7 @@ export function StaffWorkPaySummary({
                 </thead>
                 <tbody>
                   {pagedStaffRows.map(r => {
-                    const isPaid = r.payable <= 0 && r.alreadyPaid > 0;
+                    const isPaid = r.payable <= 0 && (r.alreadyPaid > 0 || r.periodSettled > 0);
                     const paidSlip = latestPaidSlipFor(r.emp.id);
                     return mode === 'salary' ? (
                       <tr key={r.emp.id}>

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useGarmentTypes } from './GarmentTypes';
 import { useJobWork } from './JobWorkContext';
+import { matchesActiveUnit, resolvedActiveUnit, useGarmentUnit } from './GarmentUnitContext';
 import { garmentNamesForGender } from './garmentCatalog';
 import { useStoredState } from './utils';
 import { displayDate } from './dateDisplay';
@@ -19,6 +20,7 @@ export function validateGeneralProduction(lines:ProductionLine[]){
 
 export function GeneralProduction({customers,onInventory,onCreateJobs,onQuickSale,initialCustomer}:{initialCustomer?:string;customers:string[][];onInventory:()=>void;onCreateJobs?:(orderId:string)=>void;onQuickSale?:(customer?:string)=>void}){
   const catalog=useGarmentTypes();
+  const { multiUnit, activeUnit } = useGarmentUnit();
   const jobs=useJobWork()?.jobs||[];
   const [orders,setOrders]=useStoredState<ProductionOrder[]>('garment-general-production',[]);
   const [actionMenu,setActionMenu]=useState<{id:string;top:number;left:number}|null>(null);
@@ -48,14 +50,15 @@ export function GeneralProduction({customers,onInventory,onCreateJobs,onQuickSal
       if(edit)setOrders(current=>current.map(row=>row.id===edit?(editMode==='order'?{...row,date,requiredDate,customer:customer.trim()||'General Stock',remarks,lines:clean}:{...row,requiredDate,lines:clean}):row));
       else{
         const next=orders.reduce((max,row)=>Math.max(max,Number(/^GP-(\d+)$/.exec(row.reference)?.[1]||0)),0)+1;
-        setOrders(current=>[{id:crypto.randomUUID(),reference:`GP-${String(next).padStart(6,'0')}`,date,requiredDate,customer:customer.trim()||'General Stock',remarks,lines:clean},...current]);
+        const unitTag=resolvedActiveUnit(activeUnit,multiUnit);
+        setOrders(current=>[{id:crypto.randomUUID(),reference:`GP-${String(next).padStart(6,'0')}`,date,requiredDate,customer:customer.trim()||'General Stock',remarks,lines:clean,...(unitTag?{garmentUnit:unitTag}:{})},...current]);
       }
       savedLines.current=lines;setShow(false);setError('');
     }catch(cause){setError(cause instanceof Error?cause.message:'Unable to save production order.');}
   };
   const completedFor=(order:ProductionOrder)=>order.lines.reduce((sum,_,index)=>sum+lineOrderBalance(order,index,jobs).completed,0);
   const statusFor=(order:ProductionOrder)=>{const total=order.lines.reduce((sum,line)=>sum+line.quantity,0),completed=completedFor(order);return completed===total?'Completed':completed?'In Progress':'Pending'};
-  const filtered=orders.filter(order=>(!filterCustomer||order.customer===filterCustomer)&&(!filterYear||inFinancialYear(order.date,filterYear))&&(!filterStatus||statusFor(order)===filterStatus)&&(!filterGarment||order.lines.some(line=>line.garment===filterGarment)));
+  const filtered=orders.filter(order=>matchesActiveUnit(order.garmentUnit,activeUnit,multiUnit)&&(!filterCustomer||order.customer===filterCustomer)&&(!filterYear||inFinancialYear(order.date,filterYear))&&(!filterStatus||statusFor(order)===filterStatus)&&(!filterGarment||order.lines.some(line=>line.garment===filterGarment)));
   const required=filtered.reduce((sum,row)=>sum+row.lines.reduce((sum,item)=>sum+item.quantity,0),0);
   const done=filtered.reduce((sum,order)=>sum+completedFor(order),0);
   const years=Array.from(new Set([currentFinancialYear(),...orders.map(order=>{const date=new Date(`${order.date}T12:00:00`);return currentFinancialYear(date)})])).sort().reverse();

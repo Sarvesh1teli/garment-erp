@@ -1,5 +1,5 @@
 ﻿/* ThreadFlow Garment ERP — Service Worker v1.0 */
-const CACHE_NAME = 'threadflow-v8';
+const CACHE_NAME = 'threadflow-v9';
 const APP_SHELL = ['/school-orders/', '/school-orders/school-index.html', '/school-orders/school-uniform-order.webmanifest', '/school-orders/threadflow-icon-512.png'];
 
 self.addEventListener('install', event => {
@@ -16,7 +16,7 @@ self.addEventListener('fetch', event => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== 'GET') return;
-  if (url.pathname.startsWith('/api/') || url.pathname.endsWith('/firebase-config.js') || url.pathname.endsWith('/firebase-messaging-sw.js')) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/src/') || url.pathname.startsWith('/@') || url.pathname.startsWith('/node_modules/') || url.pathname === '/package.json' || url.pathname.endsWith('/firebase-config.js') || url.pathname.endsWith('/firebase-messaging-sw.js')) return;
   if (request.mode === 'navigate') {
     event.respondWith(fetch(request).then(response => {
       const clone = response.clone();

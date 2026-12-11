@@ -1,7 +1,7 @@
 import { qualitySummary, stageSummary, validateProductionJob, type ProductionJob } from './productionJobs';
 
 export type ProductionLine = { id: string; garment: string; gender: string; size: string; colour?: string; quantity: number; done: number };
-export type ProductionOrder = { id: string; reference: string; date: string; requiredDate?: string; customer: string; remarks: string; lines: ProductionLine[] };
+export type ProductionOrder = { id: string; reference: string; date: string; requiredDate?: string; customer: string; remarks: string; lines: ProductionLine[]; garmentUnit?: string };
 export const orderLineKey = (line: ProductionLine, index: number) => line.id || `legacy-line-${index}`;
 
 export function lineOrderJobs(order: ProductionOrder, lineId: string, jobs: ProductionJob[]) {
@@ -27,6 +27,7 @@ export function orderJobDraft(order: ProductionOrder, index: number, jobs: Produ
   return { ...blank, sourceOrderId:order.id, sourceOrderLineId:orderLineKey(line,index), orderReference:order.reference, date:order.date,
     requiredDate:order.requiredDate || '', owner:order.customer === 'General Stock' || !order.customer ? 'common' as const : 'customer' as const,
     party:order.customer === 'General Stock' ? '' : order.customer, garment:line.garment, gender:line.gender, size:line.size, colour:line.colour || '', quantity:available,
+    ...(order.garmentUnit ? { garmentUnit: order.garmentUnit } : {}),
     operations:blank.operations.map(operation => ({ ...operation,target:available })),
   };
 }

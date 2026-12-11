@@ -10,14 +10,16 @@ import { createPortal } from 'react-dom';
 import { advanceUsedInSalary } from '../../shared/advanceProtection';
 
 import { SalarySmsAction } from '../../shared/GarmentReceiptSmsActions';
+import { VoiceWorkEntryButton } from '../../shared/VoiceWorkEntryButton';
 import { SmsComposerModal, type SmsDraft } from '../../shared/SmsComposerModal';
 import { formatSalarySms, sendSmsViaGateway, type SmsLanguage } from '../../shared/sms';
 
 import { GarmentTypesMaster, useGarmentTypes } from '../../shared/GarmentTypes';
+import { useGarmentUnit } from '../../shared/GarmentUnitContext';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { AlertTriangle, BarChart3, Calculator, CheckCircle2, ClipboardList, Clock, Eye, MessageSquare, Pencil, Plus, Printer, ReceiptText, RotateCcw, Save, Search, Settings, Tag, Trash2, WalletCards, X } from 'lucide-react';
+import { AlertTriangle, BarChart3, Calculator, CheckCircle2, ClipboardList, Clock, Eye, MessageSquare, Pencil, Plus, Printer, ReceiptText, RotateCcw, Save, Search, Settings, Tag, Trash2, Upload, WalletCards, X } from 'lucide-react';
 
 import type React from 'react';
 
@@ -28,6 +30,10 @@ import { CompanyPrintHeader, PrintPreview, SalaryPrintFooter, SalaryPrintHeader,
 
 import { inRange, money, useStoredState, workTypeCode } from '../../shared/utils';
 import { StaffWorkPaySummary } from './StaffWorkPaySummary';
+import { DailyWorkSheetPanel } from './DailyWorkSheetPanel';
+import { AttachmentPreviewModal, readAndCompressAttachment, type AttachmentData } from '../../shared/attachmentUtils';
+import { extractWorkRatesFromImage, readImageOrPdfToDataUrl } from '../../shared/workRateImageImport';
+import { getStoredGeminiApiKey, setStoredGeminiApiKey } from '../../shared/voiceWorkEntry';
 
 
 
@@ -88,15 +94,15 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   const [workReportPage,setWorkReportPage]=useState(1);
 
-  const [workReportPageSize,setWorkReportPageSize]=useState(5);
+  const [workReportPageSize,setWorkReportPageSize]=useState(10);
 
   const [summaryPage,setSummaryPage]=useState(1);
 
-  const [summaryPageSize,setSummaryPageSize]=useState(5);
+  const [summaryPageSize,setSummaryPageSize]=useState(10);
 
   const [breakdownPage,setBreakdownPage]=useState(1);
 
-  const [breakdownPageSize,setBreakdownPageSize]=useState(5);
+  const [breakdownPageSize,setBreakdownPageSize]=useState(10);
 
   const [lastGeneratedSalary,setLastGeneratedSalary]=useState<SalaryPayment|null>(null);
 
@@ -114,6 +120,9 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   const [masterBusy,setMasterBusy]=useState(false);
 
+  const [payProof,setPayProof]=useState<{dataUrl:string;name:string}|null>(null);
+  const [payProofError,setPayProofError]=useState('');
+  const [salaryPreviewProof,setSalaryPreviewProof]=useState<AttachmentData|null>(null);
   const payLock=useRef(false);
   const payModalSnapshotRef=useRef<{leaveDays:number;leaveDeductionMode:LeaveDeductionMode;manualDeduction:number;recover:number;roundOffAdjustment:number;mode:'Cash'|'UPI'|'Bank'}|null>(null);
   const openPayModal=()=>{
@@ -121,6 +130,8 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
     setPayModalDate(new Date().toISOString().slice(0,10));
     setPayModalRemarks('');
     setPayModalSms(false);
+    setPayProof(null);
+    setPayProofError('');
     setPayModalOpen(true);
   };
   const cancelPayModal=()=>{
@@ -134,6 +145,8 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
       setMode(snap.mode);
       payModalSnapshotRef.current=null;
     }
+    setPayProof(null);
+    setPayProofError('');
     setPayModalOpen(false);
   };
 
@@ -166,26 +179,18 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   const jobWork=useJobWork();
 
-  const [workSubTab,setWorkSubTab]=useState<'entry'|'history'|'overtime'|'summary'>('entry');
+  const [workSubTab,setWorkSubTab]=useState<'entry'|'history'|'overtime'|'summary'|'sheet'>('entry');
   const [salarySubTab,setSalarySubTab]=useState<'individual'|'payable'>('payable');
-  const [workJobId,setWorkJobId]=useState('');
-
-  const [workOperationId,setWorkOperationId]=useState('');
-
   const [workLinkMessage,setWorkLinkMessage]=useState('');
-
   const [correctionReason,setCorrectionReason]=useState('');
-
   const linkedSave=useRef<object|null>(null);
 
-  const selectedWorkJob=jobWork?.jobs.find(job=>job.id===workJobId);
-
-  const availableOperations=selectedWorkJob?.operations.filter(operation=>operationCompleted(selectedWorkJob,operation.id)<operation.target)||[];
-
-  const [workForm,setWorkForm]=useState({date:new Date().toISOString().slice(0,10),employeeId:'',workTypeId:'',quantity:0,remarks:''});
   type WorkRowDraft={key:string;workTypeId:string;quantity:number;remarks:string};
+  type OtDraft={hours:number;hourlyRate:number;remarks:string};
+  type StaffWorkCardDraft={key:string;date:string;employeeId:string;jobId:string;operationId:string;rows:WorkRowDraft[];otDraft:OtDraft|null};
   const emptyWorkRow=(workTypeId=''):WorkRowDraft=>({key:crypto.randomUUID(),workTypeId,quantity:0,remarks:''});
-  const [workEntryRows,setWorkEntryRows]=useState<WorkRowDraft[]>(()=>[emptyWorkRow()]);
+  const emptyStaffWorkCard=(date=new Date().toISOString().slice(0,10)):StaffWorkCardDraft=>({key:crypto.randomUUID(),date,employeeId:'',jobId:'',operationId:'',rows:[emptyWorkRow()],otDraft:null});
+  const [staffWorkCards,setStaffWorkCards]=useState<StaffWorkCardDraft[]>(()=>[emptyStaffWorkCard()]);
   const [workSavedPopup,setWorkSavedPopup]=useState<{date:string;employeeName:string;rows:{workType:string;qty:number;rate:number;amount:number;remarks:string}[]}|null>(null);
   const [masterConfirm,setMasterConfirm]=useState<{title:string;message:string;confirmLabel?:string;danger?:boolean;onConfirm?:()=>void}|null>(null);
 
@@ -255,18 +260,21 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   const [viewPrice,setViewPrice]=useState<GarmentPrice|null>(null);
   const [overtimeEntries,setOvertimeEntries]=useStoredState<OvertimeEntry[]>('garment-overtime-entries',[]);
-  const [entryOtDraft,setEntryOtDraft]=useState<{hours:number;hourlyRate:number;remarks:string}|null>(null);
   type OtModalRow={key:string;date:string;employeeId:string;hours:number;hourlyRate:number;remarks:string};
   const [otModalRows,setOtModalRows]=useState<OtModalRow[]|null>(null);
   const [otError,setOtError]=useState<string|null>(null);
   const [editOt,setEditOt]=useState<OvertimeEntry|null>(null);
   const [deleteOt,setDeleteOt]=useState<OvertimeEntry|null>(null);
   const multiUnit=Boolean(unitSettings.enabled&&unitSettings.units.length>0);
-  const [garmentUnitFilter,setGarmentUnitFilter]=useState('All');
+  const { activeUnit } = useGarmentUnit();
+  const [garmentUnitFilter,setGarmentUnitFilter]=useState(()=>activeUnit==='__common__'?'__unassigned__':(activeUnit||'All'));
+  useEffect(()=>{const mapped=activeUnit==='__common__'?'__unassigned__':(activeUnit||'All');setGarmentUnitFilter(mapped);if(employeeId){const cur=employees.find(x=>x.id===employeeId);const ok=mapped==='All'||(mapped==='__unassigned__'?!cur?.unit:cur?.unit===mapped);if(!ok)setEmployeeId('');}},[activeUnit]);
   const [workProtectedNotice,setWorkProtectedNotice]=useState<{title:string;message:string}|null>(null);
   const [roleFilter,setRoleFilter]=useState('All');
+  const [otModalSalaryType,setOtModalSalaryType]=useState<'All'|'Piece Rate'|'Daily Wage'|'Fixed Monthly'>('All');
+  const normalizeSalaryType=(raw?:string):'Piece Rate'|'Daily Wage'|'Fixed Monthly'=>{const s=(raw||'').toLowerCase();if(s.includes('month')||s.includes('fixed'))return 'Fixed Monthly';if(s.includes('daily')||s.includes('wage'))return 'Daily Wage';return 'Piece Rate';};
   const [employeeSearch,setEmployeeSearch]=useState('');
-  const roleFilterOptions=useMemo(()=>Array.from(new Set<string>(['Staff','Tailor','Helper','Cutting Master','Finishing / Packing','Supervisor','Accountant','Other',...employees.map(e=>(e.type||'Staff').trim()).filter(Boolean)])),[employees]);
+  const roleFilterOptions=useMemo(()=>Array.from(new Set<string>(['Tailor','Helper','Cutting Master','Finishing / Packing','Supervisor','Accountant','Other',...employees.map(e=>(e.type||'').trim()).filter(Boolean)])),[employees]);
   const paidSlipForEntry=(empId:string,date:string)=>salaryHistory.find(s=>s.employeeId===empId&&s.from<=date&&date<=s.to);
   const matchesUnit=(empId:string,recordUnit?:string)=>{
     if(!multiUnit||garmentUnitFilter==='All')return true;
@@ -318,7 +326,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   useEffect(()=>{
 
-    if(!employeeId||salaryType!=='Fixed Monthly')return;
+    if(!employeeId||salaryType!=='Fixed Monthly'||payModalSnapshotRef.current)return;
 
     const periodAttendance=(attendance||[]).filter(a=>a.employeeId===employeeId&&inRange(a.date,from,to));
 
@@ -352,7 +360,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   const activeWorkTypes=workTypes.filter(w=>w.status==='Active');
 
-  useEffect(()=>{setWorkForm(form=>({...form,employeeId}));setAdvanceForm(form=>({...form,employeeId}))},[employeeId]);
+  useEffect(()=>{setStaffWorkCards(cards=>cards.map((c,i)=>i===0?{...c,employeeId}:c));setAdvanceForm(form=>({...form,employeeId}))},[employeeId]);
 
   const periodWork=workEntries.filter(w=>(!employeeId||w.employeeId===employeeId)&&matchesUnit(w.employeeId)&&inRange(w.date,from,to));
 
@@ -447,6 +455,39 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   };
 
+  const [importWorkModal,setImportWorkModal]=useState<{image:string;apiKeyInput:string;defaultUnit:string;duplicateAction:'skip'|'update';extracting:boolean;error:string;items:{key:string;selected:boolean;name:string;rate:number;unit:string;existing:WorkType|null}[]}|null>(null);
+
+  const openImportWorkModal=()=>setImportWorkModal({image:'',apiKeyInput:getStoredGeminiApiKey(),defaultUnit:'piece',duplicateAction:'skip',extracting:false,error:'',items:[]});
+
+  const handleImportWorkSave=()=>{
+    if(!importWorkModal)return;
+    const chosen=importWorkModal.items.filter(r=>r.selected&&r.name.trim()&&Number.isFinite(r.rate)&&r.rate>=0);
+    if(!chosen.length){setImportWorkModal(m=>m?{...m,error:'Select at least one valid work type row.'}:m);return;}
+    const byName=new Map(workTypes.map(w=>[w.name.trim().toLowerCase(),w]));
+    const created:WorkType[]=[];
+    const updatedMap=new Map<string,WorkType>();
+    const historyRows:string[][]=[];
+    for(const row of chosen){
+      const key=row.name.trim().toLowerCase();
+      const match=byName.get(key);
+      if(match){
+        if(importWorkModal.duplicateAction==='update'){
+          const next={...match,rate:row.rate,unit:row.unit.trim()||match.unit};
+          updatedMap.set(match.id,next);
+          historyRows.push([new Date().toLocaleString(),`${workTypeCode(next)} - ${next.name}`,'Rate updated',money(match.rate),money(next.rate),next.status]);
+        }
+        continue;
+      }
+      const next:WorkType={id:nextEntryId([...workTypes,...created],'WT'),code:String(workTypes.length+created.length+1),name:row.name.trim(),rate:row.rate,unit:row.unit.trim()||importWorkModal.defaultUnit,status:'Active'};
+      created.push(next);
+      byName.set(key,next);
+      historyRows.push([new Date().toLocaleString(),`${workTypeCode(next)} - ${next.name}`,'Created','-',money(next.rate),next.status]);
+    }
+    setWorkTypes(current=>[...created,...current.map(w=>updatedMap.get(w.id)||w)]);
+    if(historyRows.length)setWorkTypeHistory(history=>[...historyRows,...history]);
+    setImportWorkModal(null);
+  };
+
   const addWorkType=()=>{
     if(newWorkTypes.some(row=>!row.name.trim()||!row.unit.trim()||!Number.isFinite(row.rate)||row.rate<0)){setWorkTypeAddError('Enter a work type name, unit and valid rate for every row.');return;}
     const created:WorkType[]=[];
@@ -476,70 +517,102 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
   };
 
   const addWorkEntry=()=>{
-
-    if(!workForm.employeeId){setWorkLinkMessage('Select an employee before saving.');return}
-    const hasWorkRows=workEntryRows.some(row=>Boolean(row.workTypeId)||Number(row.quantity)>0);
-    if(!hasWorkRows&&!entryOtDraft){setWorkLinkMessage('Select a work type and quantity greater than zero for every row.');return}
-    if(hasWorkRows&&workEntryRows.some(row=>!row.workTypeId||!Number.isFinite(row.quantity)||row.quantity<=0)){setWorkLinkMessage('Select a work type and quantity greater than zero for every row.');return}
-    if(entryOtDraft&&(!Number.isFinite(entryOtDraft.hours)||entryOtDraft.hours<=0||!Number.isFinite(entryOtDraft.hourlyRate)||entryOtDraft.hourlyRate<=0)){setWorkLinkMessage('Enter Overtime (OT) hours and hourly rate greater than zero.');return}
+    for(let idx=0;idx<staffWorkCards.length;idx++){
+      const card=staffWorkCards[idx];
+      const label=staffWorkCards.length>1?`Staff #${idx+1}: `:'';
+      if(!card.employeeId){setWorkLinkMessage(`${label}Select an employee before saving.`);return}
+      const hasWorkRows=card.rows.some(row=>Boolean(row.workTypeId)||Number(row.quantity)>0);
+      if(!hasWorkRows&&!card.otDraft){setWorkLinkMessage(`${label}Select a work type and quantity greater than zero for every row.`);return}
+      if(hasWorkRows&&card.rows.some(row=>!row.workTypeId||!Number.isFinite(row.quantity)||row.quantity<=0)){setWorkLinkMessage(`${label}Select a work type and quantity greater than zero for every row.`);return}
+      if(card.otDraft&&(!Number.isFinite(card.otDraft.hours)||card.otDraft.hours<=0||!Number.isFinite(card.otDraft.hourlyRate)||card.otDraft.hourlyRate<=0)){setWorkLinkMessage(`${label}Enter Overtime (OT) hours and hourly rate greater than zero.`);return}
+      const paidSlip=paidSlipForEntry(card.employeeId,card.date);
+      if(paidSlip){setWorkLinkMessage(`${label}Salary already recorded for ${paidSlip.from} to ${paidSlip.to}.`);return}
+      if(hasWorkRows&&card.jobId){
+        const job=jobWork?.jobs.find(j=>j.id===card.jobId);
+        if(!jobWork||!job||!card.operationId||!activeStaff.some(row=>row.id===card.employeeId)){setWorkLinkMessage(`${label}Select a job operation, active employee and active salary work type.`);return}
+        for(const row of card.rows){
+          if(!activeWorkTypes.find(wt=>wt.id===row.workTypeId)){setWorkLinkMessage(`${label}Select an active salary work type.`);return}
+        }
+      }
+    }
 
     try {
-      const empName=activeStaff.find(row=>row.id===workForm.employeeId)?.name||employees.find(row=>row.id===workForm.employeeId)?.name||workForm.employeeId;
+      if(linkedSave.current===staffWorkCards)return;
+      const newGeneralEntries:WorkEntry[]=[];
+      const newOtEntries:OvertimeEntry[]=[];
+      const savedDetails:{workType:string;qty:number;rate:number;amount:number;remarks:string}[]=[];
+      const savedStaffNames:string[]=[];
+      const savedDates=new Set<string>();
 
-      if(hasWorkRows){
-        if(workJobId){
+      for(const card of staffWorkCards){
+        const empName=activeStaff.find(row=>row.id===card.employeeId)?.name||employees.find(row=>row.id===card.employeeId)?.name||card.employeeId;
+        savedStaffNames.push(empName);
+        savedDates.add(card.date);
+        const prefix=staffWorkCards.length>1?`${empName} · `:'';
+        const hasWorkRows=card.rows.some(row=>Boolean(row.workTypeId)||Number(row.quantity)>0);
 
-          if(linkedSave.current===workEntryRows)return;
-          if(!jobWork||!selectedWorkJob||!workOperationId||!activeStaff.some(row=>row.id===workForm.employeeId))throw Error('Select a job operation, active employee and active salary work type.');
-
-          for(const row of workEntryRows){
-            const workType=activeWorkTypes.find(wt=>wt.id===row.workTypeId);
-            if(!workType)throw Error('Select an active salary work type.');
-            jobWork.saveProgress(workJobId,{id:crypto.randomUUID(),operationId:workOperationId,employeeName:empName,createdAt:new Date().toISOString(),date:workForm.date,employeeId:workForm.employeeId,quantity:Number(row.quantity),remarks:row.remarks,salary:{workTypeId:workType.id,name:workType.name,code:workType.code,rate:workType.rate,unit:workType.unit}});
-          }
-
-          linkedSave.current=workEntryRows;
-
-        }else{
-          setWorkEntries(current=>{
-            let next=[...current];
-            for(const row of [...workEntryRows].reverse()){
-              const wt=activeWorkTypes.find(x=>x.id===row.workTypeId);
-              next=[{id:nextEntryId(next,'DW'),date:workForm.date,employeeId:workForm.employeeId,workTypeId:row.workTypeId,quantity:Number(row.quantity),remarks:row.remarks,rateSnapshot:wt?.rate},...next];
+        if(hasWorkRows){
+          if(card.jobId){
+            for(const row of card.rows){
+              const workType=activeWorkTypes.find(wt=>wt.id===row.workTypeId);
+              if(!workType)throw Error('Select an active salary work type.');
+              jobWork!.saveProgress(card.jobId,{id:crypto.randomUUID(),operationId:card.operationId,employeeName:empName,createdAt:new Date().toISOString(),date:card.date,employeeId:card.employeeId,quantity:Number(row.quantity),remarks:row.remarks,salary:{workTypeId:workType.id,name:workType.name,code:workType.code,rate:workType.rate,unit:workType.unit}});
             }
-            return next;
-          });
+          }else{
+            for(const row of card.rows){
+              const wt=activeWorkTypes.find(x=>x.id===row.workTypeId);
+              newGeneralEntries.push({id:'',date:card.date,employeeId:card.employeeId,workTypeId:row.workTypeId,quantity:Number(row.quantity),remarks:row.remarks,rateSnapshot:wt?.rate});
+            }
+          }
+          for(const row of card.rows){
+            const wt=activeWorkTypes.find(x=>x.id===row.workTypeId);
+            const rate=wt?.rate||0;
+            const qty=Number(row.quantity);
+            savedDetails.push({workType:`${prefix}${wt?`${workTypeCode(wt)} - ${wt.name}`:row.workTypeId}`,qty,rate,amount:rate*qty,remarks:row.remarks||'-'});
+          }
+        }
+
+        if(card.otDraft){
+          const otAmount=Math.round(card.otDraft.hours*card.otDraft.hourlyRate*100)/100;
+          const otRow:OvertimeEntry={
+            id:`OT-${Date.now().toString().slice(-6)}-${Math.floor(100+Math.random()*900)}`,
+            date:card.date,
+            employeeId:card.employeeId,
+            hours:card.otDraft.hours,
+            hourlyRate:card.otDraft.hourlyRate,
+            amount:otAmount,
+            remarks:card.otDraft.remarks.trim(),
+            createdAt:new Date().toISOString(),
+          };
+          newOtEntries.push(otRow);
+          savedDetails.push({workType:`${prefix}Overtime (OT)`,qty:card.otDraft.hours,rate:card.otDraft.hourlyRate,amount:otAmount,remarks:otRow.remarks||'-'});
         }
       }
 
-      const savedDetails=hasWorkRows?workEntryRows.map(row=>{
-        const wt=activeWorkTypes.find(x=>x.id===row.workTypeId);
-        const rate=wt?.rate||0;
-        const qty=Number(row.quantity);
-        return {workType:wt?`${workTypeCode(wt)} - ${wt.name}`:row.workTypeId,qty,rate,amount:rate*qty,remarks:row.remarks||'-'};
-      }):[];
-
-      if(entryOtDraft){
-        const otAmount=Math.round(entryOtDraft.hours*entryOtDraft.hourlyRate*100)/100;
-        const otRow:OvertimeEntry={
-          id:`OT-${Date.now().toString().slice(-6)}-${Math.floor(100+Math.random()*900)}`,
-          date:workForm.date,
-          employeeId:workForm.employeeId,
-          hours:entryOtDraft.hours,
-          hourlyRate:entryOtDraft.hourlyRate,
-          amount:otAmount,
-          remarks:entryOtDraft.remarks.trim(),
-          createdAt:new Date().toISOString(),
-        };
-        setOvertimeEntries(current=>[otRow,...current]);
-        savedDetails.push({workType:'Overtime (OT)',qty:entryOtDraft.hours,rate:entryOtDraft.hourlyRate,amount:otAmount,remarks:otRow.remarks||'-'});
+      if(newGeneralEntries.length){
+        setWorkEntries(current=>{
+          let next=[...current];
+          for(const item of [...newGeneralEntries].reverse()){
+            next=[{...item,id:nextEntryId(next,'DW')},...next];
+          }
+          return next;
+        });
+      }
+      if(newOtEntries.length){
+        setOvertimeEntries(current=>[...newOtEntries,...current]);
       }
 
-      setEmployeeId(workForm.employeeId);
-      setWorkEntryRows([emptyWorkRow()]);
-      setEntryOtDraft(null);
+      linkedSave.current=staffWorkCards;
+      setEmployeeId(staffWorkCards[0].employeeId);
+      setStaffWorkCards([{...emptyStaffWorkCard(staffWorkCards[0].date),employeeId:staffWorkCards[0].employeeId}]);
       setWorkLinkMessage('');
-      setWorkSavedPopup({date:workForm.date,employeeName:empName,rows:savedDetails});
+      const uniqueNames=Array.from(new Set(savedStaffNames));
+      const uniqueDates=Array.from(savedDates);
+      setWorkSavedPopup({
+        date:uniqueDates.length===1?uniqueDates[0]:`${uniqueDates.length} Dates`,
+        employeeName:uniqueNames.length===1?uniqueNames[0]:`${uniqueNames.length} Staff (${uniqueNames.join(', ')})`,
+        rows:savedDetails,
+      });
 
     }catch(error){setWorkLinkMessage((error as Error).message)}
 
@@ -897,6 +970,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
         <div style={{padding:'6px 12px',minHeight:0}}>
           <p style={{margin:'2px 0'}}><strong>Staff:</strong> {emp.name}</p>
           <p style={{margin:'2px 0'}}><strong>Employee ID:</strong> {p.employeeId}</p>
+          <p style={{margin:'2px 0'}}><strong>Role:</strong> {emp.type || 'Staff'}</p>
           <p style={{margin:'2px 0'}}><strong>Salary Structure:</strong> {salaryTypeLabel}</p>
           {multiUnit&&(p.unit||emp.unit)&&<p style={{margin:'2px 0'}}><strong>Garment Unit:</strong> {p.unit||emp.unit}</p>}
         </div>
@@ -1365,7 +1439,8 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
       salaryType,
       leaveDays,
       leaveDeductionMode,
-      leaveDeductionAmount
+      leaveDeductionAmount,
+      ...(payProof?{proofFile:payProof.dataUrl,proofFileName:payProof.name}:{})
     };
     const openSmsAfter=payModalOpen&&payModalSms;
     setSalaryHistory(current=>[record,...current]);
@@ -1373,6 +1448,8 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
     payModalSnapshotRef.current=null;
     setPayModalOpen(false);
     setPayModalRemarks('');
+    setPayProof(null);
+    setPayProofError('');
     setSalarySaved(true);
     window.setTimeout(()=>setSalarySaved(false),4000);
     if(openSmsAfter)setViewHistory(record);
@@ -1479,7 +1556,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
         <span>SALARY HISTORY</span>
 
-        {salaryHistory.length > 0 && <span className="tab-pill-badge">{salaryHistory.length}</span>}
+        {(() => { const ids = new Set(unitFilteredEmployees.map(e => e.id)); const count = salaryHistory.filter(s => ids.has(s.employeeId)).length; return count > 0 ? <span className="tab-pill-badge">{count}</span> : null; })()}
 
       </button>
 
@@ -1508,14 +1585,15 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
       <button type="button" role="tab" aria-selected={workSubTab==='history'} className={workSubTab==='history'?'active':''} onClick={()=>setWorkSubTab('history')}>Daily work entry history</button>
       <button type="button" role="tab" aria-selected={workSubTab==='overtime'} className={workSubTab==='overtime'?'active':''} onClick={()=>setWorkSubTab('overtime')}>Overtime (OT)</button>
       <button type="button" role="tab" aria-selected={workSubTab==='summary'} className={workSubTab==='summary'?'active':''} onClick={()=>setWorkSubTab('summary')}>Staff work summary</button>
+      <button type="button" role="tab" aria-selected={workSubTab==='sheet'} className={workSubTab==='sheet'?'active':''} onClick={()=>setWorkSubTab('sheet')}>Daily Work Sheet (Bulk)</button>
     </div>}
 
-    {wageTab!=='masters'&&!(wageTab==='work'&&workSubTab==='entry')&&<div className="filterbar salary-filter compact-wage-filter" style={{flexDirection:'column',alignItems:'stretch',gap:10}}>
+    {wageTab!=='masters'&&!(wageTab==='work'&&(workSubTab==='entry'||workSubTab==='sheet'))&&<div className="filterbar salary-filter compact-wage-filter" style={{flexDirection:'column',alignItems:'stretch',gap:10}}>
       <div style={{display:'grid',gridTemplateColumns:multiUnit?'1.15fr 0.9fr 0.95fr 1.25fr 0.9fr 0.9fr':'0.95fr 1fr 1.35fr 0.95fr 0.95fr',gap:10,alignItems:'end',width:'100%'}}>
-        {multiUnit&&<label style={{minWidth:0}}>Garment Unit<select value={garmentUnitFilter} onChange={e=>{const u=e.target.value;setGarmentUnitFilter(u);if(employeeId){const cur=employees.find(x=>x.id===employeeId);const ok=u==='All'||(u==='__unassigned__'?!cur?.unit:cur?.unit===u);if(!ok){setEmployeeId('');setWorkForm(f=>({...f,employeeId:''}));}}}}><option value="All">All Units</option>{unitSettings.units.map(u=><option key={u} value={u}>{u}</option>)}<option value="__unassigned__">Unassigned</option></select></label>}
-        <label style={{minWidth:0}}>Role / Type<select value={roleFilter} onChange={e=>{const r=e.target.value;setRoleFilter(r);if(employeeId){const cur=employees.find(x=>x.id===employeeId);if(r!=='All'&&(cur?.type||'Staff')!==r){setEmployeeId('');setWorkForm(f=>({...f,employeeId:''}));}}}}><option value="All">All Roles</option>{roleFilterOptions.map(role=><option key={role} value={role}>{role}</option>)}</select></label>
+        {multiUnit&&!activeUnit&&<label style={{minWidth:0}}>Garment Unit<select value={garmentUnitFilter} onChange={e=>{const u=e.target.value;setGarmentUnitFilter(u);if(employeeId){const cur=employees.find(x=>x.id===employeeId);const ok=u==='All'||(u==='__unassigned__'?!cur?.unit:cur?.unit===u);if(!ok){setEmployeeId('');}}}}><option value="All">All Units</option>{unitSettings.units.map(u=><option key={u} value={u}>{u}</option>)}<option value="__unassigned__">Unassigned</option></select></label>}
+        <label style={{minWidth:0}}>Staff Role<select value={roleFilter} onChange={e=>{const r=e.target.value;setRoleFilter(r);if(employeeId){const cur=employees.find(x=>x.id===employeeId);if(r!=='All'&&(cur?.type||'Staff')!==r){setEmployeeId('');}}}}><option value="All">All Roles</option>{roleFilterOptions.map(role=><option key={role} value={role}>{role}</option>)}</select></label>
         <label style={{minWidth:0}}>Search Staff<input type="text" placeholder="Search by name..." value={employeeSearch} onChange={e=>setEmployeeSearch(e.target.value)} style={{minWidth:0}}/></label>
-        <label style={{minWidth:0}}>Employee<select value={employeeId} onChange={e=>{const id=e.target.value;setEmployeeId(id);setWorkForm(f=>({...f,employeeId:id}));}}><option value="">All Staff / Select employee</option>{filteredActiveStaff.map(e=><option value={e.id} key={e.id}>{e.name} ({e.type||'Staff'})</option>)}</select></label>
+        <label style={{minWidth:0}}>Employee<select value={employeeId} onChange={e=>{const id=e.target.value;setEmployeeId(id);}}><option value="">All Staff / Select employee</option>{filteredActiveStaff.map(e=><option value={e.id} key={e.id}>{e.name} ({e.type||'Staff'})</option>)}</select></label>
         <label style={{minWidth:0}}>From<input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label>
         <label style={{minWidth:0}}>To<input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label>
       </div>
@@ -1528,56 +1606,166 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
     {wageTab==='work'&&workSubTab==='summary'&&<StaffWorkPaySummary mode="work" employees={unitFilteredEmployees} workEntries={workEntries} workTypes={workTypes} advances={advances} salaryHistory={salaryHistory} attendance={attendance} overtimeEntries={overtimeEntries} company={company} unitLabel={multiUnit&&garmentUnitFilter!=='All'&&garmentUnitFilter!=='__unassigned__'?garmentUnitFilter:(multiUnit&&employeeId?employees.find(e=>e.id===employeeId)?.unit:undefined)} employeeId={employeeId} from={from} to={to} />}
 
+    {wageTab==='work'&&workSubTab==='sheet'&&<DailyWorkSheetPanel
+      employees={unitFilteredEmployees}
+      workTypes={workTypes}
+      company={company}
+      unitLabel={multiUnit&&garmentUnitFilter!=='All'&&garmentUnitFilter!=='__unassigned__'?garmentUnitFilter:undefined}
+      onSaveWorkEntries={entries=>{
+        setWorkEntries(current=>{
+          const created:WorkEntry[]=[];
+          for(const item of entries){
+            const wt=workTypes.find(w=>w.id===item.workTypeId)||defaultWorkTypes.find(w=>w.id===item.workTypeId);
+            created.push({
+              id:nextEntryId([...current,...created],'WRK'),
+              date:item.date,
+              employeeId:item.employeeId,
+              workTypeId:item.workTypeId,
+              quantity:item.quantity,
+              remarks:item.remarks,
+              rateSnapshot:wt?.rate,
+            });
+          }
+          return [...created,...current];
+        });
+      }}
+    />}
+
     {wageTab==='work'&&workSubTab==='entry'&&(()=>{
-      const updateRow=(key:string,patch:Partial<WorkRowDraft>)=>setWorkEntryRows(rows=>rows.map(r=>r.key===key?{...r,...patch}:r));
-      const grandQty=workEntryRows.reduce((s,r)=>s+(Number(r.quantity)||0),0);
-      const entryOtAmount=entryOtDraft?Math.round((Number(entryOtDraft.hours)||0)*(Number(entryOtDraft.hourlyRate)||0)*100)/100:0;
-      const grandAmount=workEntryRows.reduce((s,r)=>{const wt=activeWorkTypes.find(w=>w.id===r.workTypeId);return s+(wt?.rate||0)*(Number(r.quantity)||0);},0)+entryOtAmount;
+      const updateCard=(cardKey:string,patch:Partial<StaffWorkCardDraft>)=>setStaffWorkCards(cards=>cards.map(c=>c.key===cardKey?{...c,...patch}:c));
+      const updateCardRow=(cardKey:string,rowKey:string,patch:Partial<WorkRowDraft>)=>setStaffWorkCards(cards=>cards.map(c=>c.key===cardKey?{...c,rows:c.rows.map(r=>r.key===rowKey?{...r,...patch}:r)}:c));
+      const addCardRow=(cardKey:string)=>setStaffWorkCards(cards=>cards.map(c=>c.key===cardKey?{...c,rows:[...c.rows,emptyWorkRow()]}:c));
+      const removeCardRow=(cardKey:string,rowKey:string)=>setStaffWorkCards(cards=>cards.map(c=>c.key===cardKey?{...c,rows:c.rows.filter(r=>r.key!==rowKey)}:c));
+      const addStaffCard=()=>setStaffWorkCards(cards=>[...cards,emptyStaffWorkCard(cards[cards.length-1]?.date)]);
+      const addSameStaffCard=()=>setStaffWorkCards(cards=>{const last=cards[cards.length-1];return [...cards,{...emptyStaffWorkCard(last?.date),employeeId:last?.employeeId||''}];});
+      const removeStaffCard=(cardKey:string)=>setStaffWorkCards(cards=>cards.length>1?cards.filter(c=>c.key!==cardKey):cards);
+
+      let grandQty=0;
+      let grandOtHours=0;
+      let grandAmount=0;
+      let totalRowCount=0;
+      for(const c of staffWorkCards){
+        totalRowCount+=c.rows.length;
+        grandQty+=c.rows.reduce((s,r)=>s+(Number(r.quantity)||0),0);
+        const otAmt=c.otDraft?Math.round((Number(c.otDraft.hours)||0)*(Number(c.otDraft.hourlyRate)||0)*100)/100:0;
+        grandOtHours+=c.otDraft?(Number(c.otDraft.hours)||0):0;
+        grandAmount+=c.rows.reduce((s,r)=>{const wt=activeWorkTypes.find(w=>w.id===r.workTypeId);return s+(wt?.rate||0)*(Number(r.quantity)||0);},0)+otAmt;
+      }
+
+      const normalizeSalaryType=(raw?:string):'Piece Rate'|'Daily Wage'|'Fixed Monthly'=>{const s=(raw||'').toLowerCase();if(s.includes('month')||s.includes('fixed'))return 'Fixed Monthly';if(s.includes('daily')||s.includes('wage'))return 'Daily Wage';return 'Piece Rate';};
+      const entryStaffOptions=activeStaff.filter(e=>normalizeSalaryType(e.salaryType)==='Piece Rate');
+
+      const topSelectStyle:React.CSSProperties={padding:'8px 12px',borderRadius:8,border:'1px solid #cbd5e1',background:'#fff',fontSize:13,fontWeight:500,color:'#0f172a',minHeight:38};
+      const topLabelStyle:React.CSSProperties={display:'inline-flex',alignItems:'center',gap:8,fontSize:12.5,fontWeight:600,color:'#334155',margin:0,whiteSpace:'nowrap'};
+
       return <article className="card salary-panel daily-work-entry-panel compact-work-entry">
-        <div className="cardhead"><div><h2>Daily work entry</h2><p>Add one or multiple completed work entries for a staff member.</p></div><ClipboardList size={18}/></div>
-        {jobWork&&jobWork.jobs.some(job=>jobStatus(job)!=='Completed')&&<div className="work-job-fields"><label>Job Card (optional)<select value={workJobId} onChange={e=>{setWorkJobId(e.target.value);setWorkOperationId('');setWorkLinkMessage('')}}><option value="">General work</option>{jobWork.jobs.filter(job=>jobStatus(job)!=='Completed').map(job=><option key={job.id} value={job.id}>{job.reference} · {job.party||'Common Stock'} · {job.garment} / {job.size}{job.colour?` / ${job.colour}`:''}</option>)}</select></label>{selectedWorkJob&&<label>Job operation<select value={workOperationId} onChange={e=>{const operation=availableOperations.find(row=>row.id===e.target.value);setWorkOperationId(e.target.value);const workType=activeWorkTypes.find(row=>row.id===operation?.workTypeId||row.name.toLowerCase()===operation?.name.toLowerCase());setWorkEntryRows(rows=>rows.map((r,i)=>i===0?{...r,workTypeId:workType?.id||''}:r))}}><option value="">Select operation</option>{availableOperations.map(operation=><option key={operation.id} value={operation.id}>{operation.name} — {operationAvailable(selectedWorkJob,operation.id,workForm.date)} available now / {operation.target-operationCompleted(selectedWorkJob,operation.id)} remaining</option>)}</select></label>}{selectedWorkJob&&<p className="work-job-details">{selectedWorkJob.party||'Common Stock'} · {selectedWorkJob.garment} / {selectedWorkJob.size}{selectedWorkJob.colour?` / ${selectedWorkJob.colour}`:''} · Saved work updates job progress and salary together. Enter each completion once.</p>}</div>}
-        {workLinkMessage&&<p className="stock-form-error" role="alert">{workLinkMessage}</p>}
-        <div className="compact-work-meta" style={multiUnit?{gridTemplateColumns:'repeat(3,minmax(0,1fr))'}:undefined}>
-          <label>Date<input type="date" value={workForm.date} onChange={e=>setWorkForm({...workForm,date:e.target.value})}/></label>
-          {multiUnit&&<label>Garment Unit<select value={garmentUnitFilter} onChange={e=>{const u=e.target.value;setGarmentUnitFilter(u);if(workForm.employeeId){const cur=employees.find(x=>x.id===workForm.employeeId);const ok=u==='All'||(u==='__unassigned__'?!cur?.unit:cur?.unit===u);if(!ok){setWorkForm(f=>({...f,employeeId:''}));setEmployeeId('');}}}}><option value="All">All Units</option>{unitSettings.units.map(u=><option key={u} value={u}>{u}</option>)}<option value="__unassigned__">Unassigned</option></select></label>}
-          <label>Employee<select value={workForm.employeeId} onChange={e=>{const id=e.target.value;setWorkForm({...workForm,employeeId:id});setEmployeeId(id);if(entryOtDraft)setEntryOtDraft(prev=>prev?{...prev,hourlyRate:defaultOtRateFor(id)}:prev);}}><option value="">Select employee</option>{activeStaff.map(e=><option value={e.id} key={e.id}>{e.name}</option>)}</select></label>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,flexWrap:'nowrap',marginBottom:14}}>
+          <div style={{display:'flex',alignItems:'center',gap:12,flexWrap:'nowrap',minWidth:0}}>
+            {multiUnit&&!activeUnit&&<label style={topLabelStyle}>Garment Unit<select style={{...topSelectStyle,maxWidth:210}} value={garmentUnitFilter} onChange={e=>setGarmentUnitFilter(e.target.value)}><option value="All">All Units</option>{unitSettings.units.map(u=><option key={u} value={u}>{u}</option>)}<option value="__unassigned__">Unassigned</option></select></label>}
+          </div>
+          <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'nowrap',marginLeft:'auto',flexShrink:0}}>
+            <VoiceWorkEntryButton
+              employees={entryStaffOptions}
+              workTypes={activeWorkTypes}
+              onApply={res=>{
+                setStaffWorkCards(cards=>{
+                  const first=cards[0]||emptyStaffWorkCard();
+                  const nextFirst:StaffWorkCardDraft={
+                    ...first,
+                    ...(res.employeeId?{employeeId:res.employeeId}:{}),
+                    ...(res.date?{date:res.date}:{}),
+                    ...(res.rows.length>0?{rows:res.rows.map(r=>({key:crypto.randomUUID(),workTypeId:r.workTypeId,quantity:r.quantity,remarks:r.remarks}))}:{}),
+                    ...(first.otDraft&&res.employeeId?{otDraft:{...first.otDraft,hourlyRate:defaultOtRateFor(res.employeeId)}}:{}),
+                  };
+                  return [nextFirst,...cards.slice(1)];
+                });
+                if(res.employeeId)setEmployeeId(res.employeeId);
+              }}
+            />
+            <button type="button" className="outline" onClick={addSameStaffCard}><Plus size={15}/> Add Same Staff</button>
+            <button type="button" className="outline" onClick={addStaffCard}><Plus size={15}/> Add Another Staff</button>
+          </div>
         </div>
-        <div className="compact-work-rows">
-          {workEntryRows.map((row,index)=>{
-            const wt=activeWorkTypes.find(w=>w.id===row.workTypeId);
-            const rate=wt?.rate||0;
-            const qty=Number(row.quantity)||0;
-            return <div className="compact-work-row" key={row.key}>
-              <label>Work code<select value={row.workTypeId} onChange={e=>updateRow(row.key,{workTypeId:e.target.value})}><option value="">Code</option>{activeWorkTypes.map(w=><option value={w.id} key={w.id}>{workTypeCode(w)}</option>)}</select></label>
-              <label>Work type<select value={row.workTypeId} onChange={e=>updateRow(row.key,{workTypeId:e.target.value})}><option value="">Select work type</option>{activeWorkTypes.map(w=><option value={w.id} key={w.id}>{workTypeCode(w)} - {w.name} - {money(w.rate)} / {w.unit}</option>)}</select></label>
-              <label>Quantity<input type="number" min="0" placeholder="0" max={selectedWorkJob?operationAvailable(selectedWorkJob,workOperationId,workForm.date):undefined} value={row.quantity||''} onChange={e=>updateRow(row.key,{quantity:Number(e.target.value)||0})}/></label>
-              <div className="work-entry-total"><span>Total Amount</span><strong>{rate>0&&qty>0?`${rate} × ${qty} = ${money(rate*qty)}`:money(0)}</strong></div>
-              <label>Remarks<input value={row.remarks} onChange={e=>updateRow(row.key,{remarks:e.target.value})} placeholder="Notes (optional)"/></label>
-              <button type="button" className="work-type-remove-row" aria-label={`Remove row ${index+1}`} disabled={workEntryRows.length===1} onClick={()=>setWorkEntryRows(rows=>rows.filter(item=>item.key!==row.key))}><Trash2 size={15}/></button>
-            </div>;
+        {workLinkMessage&&<p className="stock-form-error" role="alert">{workLinkMessage}</p>}
+
+        <div style={{display:'grid',gap:14}}>
+          {staffWorkCards.map((card,cardIdx)=>{
+            const cardJob=jobWork?.jobs.find(job=>job.id===card.jobId);
+            const cardOps=cardJob?.operations.filter(op=>operationCompleted(cardJob,op.id)<op.target)||[];
+            const cardQty=card.rows.reduce((s,r)=>s+(Number(r.quantity)||0),0);
+            const cardOtAmt=card.otDraft?Math.round((Number(card.otDraft.hours)||0)*(Number(card.otDraft.hourlyRate)||0)*100)/100:0;
+            const cardAmt=card.rows.reduce((s,r)=>{const wt=activeWorkTypes.find(w=>w.id===r.workTypeId);return s+(wt?.rate||0)*(Number(r.quantity)||0);},0)+cardOtAmt;
+            const cardStaffName=activeStaff.find(e=>e.id===card.employeeId)?.name;
+
+            return <section key={card.key} style={{border:'1.5px solid #93c5fd',borderRadius:10,background:'#fff',overflow:'hidden',boxShadow:'0 1px 3px rgba(30,58,138,0.06)'}}>
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,padding:'10px 14px',background:'#eff6ff',borderBottom:'1px solid #bfdbfe',flexWrap:'wrap'}}>
+                <div style={{display:'flex',alignItems:'center',gap:8,fontWeight:700,fontSize:13.5}}>
+                  <span style={{background:'#ccfbf1',color:'#0f766e',padding:'2px 8px',borderRadius:999,fontSize:11,fontWeight:700}}>Staff #{cardIdx+1}</span>
+                  <span>{cardStaffName||'Select Employee'}</span>
+                </div>
+                <div style={{display:'flex',alignItems:'center',gap:10}}>
+                  <span style={{fontSize:12.5,fontWeight:700,color:'#0f766e'}}>Subtotal: {cardQty} pcs{card.otDraft&&card.otDraft.hours>0?` · ${card.otDraft.hours} OT hrs`:''} · {money(cardAmt)}</span>
+                  {staffWorkCards.length>1&&<button type="button" className="outline mini-action" aria-label={`Remove Staff #${cardIdx+1}`} onClick={()=>removeStaffCard(card.key)}><Trash2 size={14}/> Remove Staff</button>}
+                </div>
+              </div>
+
+              <div style={{padding:'12px 14px',display:'grid',gap:10}}>
+                <div className="compact-work-meta">
+                  <label>Date<input type="date" value={card.date} onChange={e=>updateCard(card.key,{date:e.target.value})}/></label>
+                  <label>Employee<select value={card.employeeId} onChange={e=>{const id=e.target.value;updateCard(card.key,{employeeId:id,...(card.otDraft?{otDraft:{...card.otDraft,hourlyRate:defaultOtRateFor(id)}}:{})});if(cardIdx===0&&id)setEmployeeId(id);}}><option value="">Select employee</option>{entryStaffOptions.map(e=><option value={e.id} key={e.id}>{e.name}</option>)}</select></label>
+                </div>
+
+                {jobWork&&jobWork.jobs.some(job=>jobStatus(job)!=='Completed'&&(!multiUnit||!activeUnit||(activeUnit==='__common__'?!job.garmentUnit:job.garmentUnit===activeUnit)))&&<div className="work-job-fields" style={{margin:0}}><label>Job Card (optional)<select value={card.jobId} onChange={e=>{updateCard(card.key,{jobId:e.target.value,operationId:''});setWorkLinkMessage('')}}><option value="">General work</option>{jobWork.jobs.filter(job=>jobStatus(job)!=='Completed'&&(!multiUnit||!activeUnit||(activeUnit==='__common__'?!job.garmentUnit:job.garmentUnit===activeUnit))).map(job=><option key={job.id} value={job.id}>{job.reference} · {job.party||'Common Stock'} · {job.garment} / {job.size}{job.colour?` / ${job.colour}`:''}</option>)}</select></label>{cardJob&&<label>Job operation<select value={card.operationId} onChange={e=>{const operation=cardOps.find(row=>row.id===e.target.value);const workType=activeWorkTypes.find(row=>row.id===operation?.workTypeId||row.name.toLowerCase()===operation?.name.toLowerCase());updateCard(card.key,{operationId:e.target.value,rows:card.rows.map((r,i)=>i===0?{...r,workTypeId:workType?.id||''}:r)});}}><option value="">Select operation</option>{cardOps.map(operation=><option key={operation.id} value={operation.id}>{operation.name} — {operationAvailable(cardJob,operation.id,card.date)} available now / {operation.target-operationCompleted(cardJob,operation.id)} remaining</option>)}</select></label>}{cardJob&&<p className="work-job-details">{cardJob.party||'Common Stock'} · {cardJob.garment} / {cardJob.size}{cardJob.colour?` / ${cardJob.colour}`:''} · Saved work updates job progress and salary together. Enter each completion once.</p>}</div>}
+
+                <div className="compact-work-rows">
+                  {card.rows.map((row,index)=>{
+                    const wt=activeWorkTypes.find(w=>w.id===row.workTypeId);
+                    const rate=wt?.rate||0;
+                    const qty=Number(row.quantity)||0;
+                    return <div className="compact-work-row" key={row.key}>
+                      <label>Work code<select value={row.workTypeId} onChange={e=>updateCardRow(card.key,row.key,{workTypeId:e.target.value})}><option value="">Code</option>{activeWorkTypes.map(w=><option value={w.id} key={w.id}>{workTypeCode(w)}</option>)}</select></label>
+                      <label>Work type<select value={row.workTypeId} onChange={e=>updateCardRow(card.key,row.key,{workTypeId:e.target.value})}><option value="">Select work type</option>{activeWorkTypes.map(w=><option value={w.id} key={w.id}>{workTypeCode(w)} - {w.name} - {money(w.rate)} / {w.unit}</option>)}</select></label>
+                      <label>Quantity<input type="number" min="0" placeholder="0" max={cardJob?operationAvailable(cardJob,card.operationId,card.date):undefined} value={row.quantity||''} onChange={e=>updateCardRow(card.key,row.key,{quantity:Number(e.target.value)||0})}/></label>
+                      <div className="work-entry-total"><span>Total Amount</span><strong>{rate>0&&qty>0?`${rate} × ${qty} = ${money(rate*qty)}`:money(0)}</strong></div>
+                      <label>Remarks<input value={row.remarks} onChange={e=>updateCardRow(card.key,row.key,{remarks:e.target.value})} placeholder="Notes (optional)"/></label>
+                      <button type="button" className="work-type-remove-row" aria-label={`Remove row ${index+1}`} disabled={card.rows.length===1} onClick={()=>removeCardRow(card.key,row.key)}><Trash2 size={15}/></button>
+                    </div>;
+                  })}
+                </div>
+
+                <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+                  <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
+                    <button type="button" className="outline" onClick={()=>addCardRow(card.key)}><Plus size={15}/> Add Work Row</button>
+                    <label style={{display:'inline-flex',alignItems:'center',gap:6,fontSize:12.5,fontWeight:600,cursor:'pointer',padding:'6px 10px',border:'1px solid #e2e8f0',borderRadius:8,background:'#f8fafc'}}>
+                      <input type="checkbox" checked={card.otDraft!==null} onChange={e=>{
+                        if(e.target.checked){updateCard(card.key,{otDraft:{hours:0,hourlyRate:card.employeeId?defaultOtRateFor(card.employeeId):0,remarks:''}});}
+                        else{updateCard(card.key,{otDraft:null});}
+                      }}/>
+                      <Clock size={14}/> Add OT (Optional)
+                    </label>
+                  </div>
+                </div>
+
+                {card.otDraft&&(
+                  <div className="form-grid" style={{padding:'10px 12px',border:'1px solid #e2e8f0',borderRadius:8,background:'#f8fafc',gridTemplateColumns:'repeat(4,minmax(0,1fr))'}}>
+                    <label>OT Hours<input type="number" min="0.25" step="0.25" placeholder="e.g. 2.5" value={card.otDraft.hours||''} onChange={e=>updateCard(card.key,{otDraft:{...card.otDraft!,hours:Number(e.target.value)||0}})}/></label>
+                    <label>Hourly Rate (Rs./hr)<input type="number" min="1" step="1" placeholder="e.g. 100" value={card.otDraft.hourlyRate||''} onChange={e=>updateCard(card.key,{otDraft:{...card.otDraft!,hourlyRate:Number(e.target.value)||0}})}/></label>
+                    <label>OT Amount<div className="readonly-field"><strong>{money(cardOtAmt)}</strong></div></label>
+                    <label>OT Remarks<input value={card.otDraft.remarks} placeholder="Optional" onChange={e=>updateCard(card.key,{otDraft:{...card.otDraft!,remarks:e.target.value}})}/></label>
+                  </div>
+                )}
+              </div>
+            </section>;
           })}
         </div>
-        <div style={{margin:'12px 0',padding:'10px 12px',border:'1px solid #e2e8f0',borderRadius:8,background:'#f8fafc'}}>
-          <label style={{display:'inline-flex',alignItems:'center',gap:8,fontSize:13,fontWeight:600,cursor:'pointer'}}>
-            <input type="checkbox" checked={entryOtDraft!==null} onChange={e=>{
-              if(e.target.checked){setEntryOtDraft({hours:0,hourlyRate:workForm.employeeId?defaultOtRateFor(workForm.employeeId):0,remarks:''});}
-              else{setEntryOtDraft(null);}
-            }}/>
-            <Clock size={14}/> Add Overtime (OT)
-          </label>
-          {entryOtDraft&&(
-            <div className="form-grid" style={{marginTop:10,gridTemplateColumns:'repeat(4,minmax(0,1fr))'}}>
-              <label>OT Hours<input type="number" min="0.25" step="0.25" placeholder="e.g. 2.5" value={entryOtDraft.hours||''} onChange={e=>setEntryOtDraft({...entryOtDraft,hours:Number(e.target.value)||0})}/></label>
-              <label>Hourly Rate (Rs./hr)<input type="number" min="1" step="1" placeholder="e.g. 100" value={entryOtDraft.hourlyRate||''} onChange={e=>setEntryOtDraft({...entryOtDraft,hourlyRate:Number(e.target.value)||0})}/></label>
-              <label>OT Amount<div className="readonly-field"><strong>{money(entryOtAmount)}</strong></div></label>
-              <label>OT Remarks<input value={entryOtDraft.remarks} placeholder="Optional" onChange={e=>setEntryOtDraft({...entryOtDraft,remarks:e.target.value})}/></label>
-            </div>
-          )}
-        </div>
-        <div className="compact-work-actions">
-          <button type="button" className="outline" onClick={()=>setWorkEntryRows(rows=>[...rows,emptyWorkRow()])}><Plus size={15}/> Add Work Row</button>
-          <div className="compact-work-grand">Total: <strong>{grandQty} pcs</strong>{entryOtDraft&&entryOtDraft.hours>0?` · ${entryOtDraft.hours} OT hrs`:''} · <strong>{money(grandAmount)}</strong></div>
-          <button type="button" className="primary" onClick={addWorkEntry}><Plus size={16}/> {workEntryRows.length===1?'Save Work Entry':`Save ${workEntryRows.length} Work Entries`}</button>
+
+        <div className="compact-work-actions" style={{marginTop:14}}>
+          <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
+            <button type="button" className="outline" onClick={addSameStaffCard}><Plus size={15}/> Add Same Staff</button>
+            <button type="button" className="outline" onClick={addStaffCard}><Plus size={15}/> Add Another Staff</button>
+          </div>
+          <div className="compact-work-grand">Grand Total ({staffWorkCards.length} Staff · {totalRowCount} {totalRowCount===1?'Row':'Rows'}): <strong>{grandQty} pcs</strong>{grandOtHours>0?` · ${grandOtHours} OT hrs`:''} · <strong>{money(grandAmount)}</strong></div>
+          <button type="button" className="primary" onClick={addWorkEntry}><Plus size={16}/> {staffWorkCards.length===1&&totalRowCount===1?'Save Work Entry':`Save All (${staffWorkCards.length} Staff)`}</button>
         </div>
       </article>;
     })()}
@@ -1626,34 +1814,41 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
           const modalHours=Math.round(otModalRows.reduce((s,r)=>s+(Number(r.hours)||0),0)*100)/100;
           const modalAmt=Math.round(otModalRows.reduce((s,r)=>s+(Number(r.hours)||0)*(Number(r.hourlyRate)||0),0)*100)/100;
           const updateOtRow=(key:string,patch:Partial<OtModalRow>)=>setOtModalRows(rows=>rows?rows.map(r=>r.key===key?{...r,...patch}:r):rows);
-          return <div className="stock-modal-overlay bom-modal-overlay" onClick={()=>setOtModalRows(null)}>
-            <section className="card measurement-form bom-template-modal" style={{maxWidth:960,width:'95vw'}} role="dialog" aria-modal="true" aria-label="Add Overtime (OT)" onClick={e=>e.stopPropagation()}>
-              <div className="form-title">
-                <div><h2>Add Overtime (OT)</h2><p>Add one or multiple OT entries across different dates or staff. Hourly rate auto-fills if previously entered and stays editable.</p></div>
+          const otModalStaff=activeStaff.filter(e=>otModalSalaryType==='All'||normalizeSalaryType(e.salaryType)===otModalSalaryType);
+          const otFilterSelectStyle:React.CSSProperties={padding:'7px 10px',borderRadius:8,border:'1px solid #cbd5e1',background:'#fff',fontSize:12.5,fontWeight:500,color:'#0f172a',minHeight:34};
+          const otFilterLabelStyle:React.CSSProperties={display:'inline-flex',alignItems:'center',gap:8,fontSize:12.5,fontWeight:600,color:'#334155',margin:0,whiteSpace:'nowrap'};
+          return <div className="stock-modal-overlay bom-modal-overlay">
+            <section className="card measurement-form bom-template-modal" style={{maxWidth:1020,width:'96vw',padding:0,overflow:'hidden'}} role="dialog" aria-modal="true" aria-label="Add Overtime (OT)" onClick={e=>e.stopPropagation()}>
+              <div className="form-title" style={{margin:0,padding:'16px 20px',background:'#dbeafe',borderBottom:'1px solid #93c5fd'}}>
+                <div><h2 style={{margin:0,color:'#1e3a8a'}}>Add Overtime (OT)</h2><p style={{margin:'3px 0 0',color:'#1e40af'}}>Add one or multiple OT entries across different dates or staff. Hourly rate auto-fills if previously entered and stays editable.</p></div>
                 <button type="button" className="bom-modal-close" aria-label="Close" onClick={()=>setOtModalRows(null)}><X size={20}/></button>
               </div>
-              <div style={{padding:'16px 20px',maxHeight:'65vh',overflowY:'auto'}}>
+              <div style={{padding:'14px 20px',maxHeight:'68vh',overflowY:'auto',display:'grid',gap:12}}>
+                <div style={{display:'flex',alignItems:'center',gap:12,flexWrap:'wrap'}}>
+                  {multiUnit&&!activeUnit&&<label style={otFilterLabelStyle}>Garment Unit<select style={{...otFilterSelectStyle,maxWidth:210}} value={garmentUnitFilter} onChange={e=>setGarmentUnitFilter(e.target.value)}><option value="All">All Units</option>{unitSettings.units.map(u=><option key={u} value={u}>{u}</option>)}<option value="__unassigned__">Unassigned</option></select></label>}
+                  <label style={otFilterLabelStyle}>Salary Type<select style={otFilterSelectStyle} value={otModalSalaryType} onChange={e=>setOtModalSalaryType(e.target.value as 'All'|'Piece Rate'|'Daily Wage'|'Fixed Monthly')}><option value="All">All Types</option><option value="Piece Rate">Piece Rate</option><option value="Daily Wage">Daily Wage</option><option value="Fixed Monthly">Fixed Monthly</option></select></label>
+                </div>
                 <div style={{overflowX:'auto'}}>
-                  <table className="data-table" style={{width:'100%'}}>
-                    <thead><tr><th>Date</th><th>Employee</th><th>OT Hours</th><th>Hourly Rate (Rs./hr)</th><th>Amount</th><th>Remarks</th><th>Action</th></tr></thead>
+                  <table className="data-table" style={{width:'100%',minWidth:0}}>
+                    <thead><tr><th style={{width:135}}>Date</th><th style={{width:185}}>Employee</th><th style={{width:120}}>OT Hours</th><th style={{width:115}}>Hourly Rate</th><th style={{width:95}}>Amount</th><th style={{width:165}}>Remarks</th><th style={{width:56,textAlign:'center'}}>Action</th></tr></thead>
                     <tbody>
                       {otModalRows.map((row,idx)=>{
                         const rowAmt=Math.round((Number(row.hours)||0)*(Number(row.hourlyRate)||0)*100)/100;
-                        const inputStyle={width:'100%',border:'1px solid #dce3e0',borderRadius:7,background:'white',padding:'8px 10px',font:"12px 'DM Sans'",color:'#273a35',boxSizing:'border-box' as const};
+                        const inputStyle={width:'100%',border:'1px solid #dce3e0',borderRadius:7,background:'white',padding:'7px 9px',font:"12px 'DM Sans'",color:'#273a35',boxSizing:'border-box' as const};
                         return <tr key={row.key}>
                           <td><input type="date" style={inputStyle} value={row.date} onChange={e=>updateOtRow(row.key,{date:e.target.value})}/></td>
-                          <td><select style={{...inputStyle,minWidth:140}} value={row.employeeId} onChange={e=>{const id=e.target.value;updateOtRow(row.key,{employeeId:id,hourlyRate:id?defaultOtRateFor(id):0});}}><option value="">Select staff</option>{activeStaff.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></td>
-                          <td><input type="number" min="0.25" step="0.25" placeholder="2.5" style={{...inputStyle,width:90}} value={row.hours||''} onChange={e=>updateOtRow(row.key,{hours:Number(e.target.value)||0})}/></td>
-                          <td><input type="number" min="1" step="1" placeholder="100" style={{...inputStyle,width:100}} value={row.hourlyRate||''} onChange={e=>updateOtRow(row.key,{hourlyRate:Number(e.target.value)||0})}/></td>
-                          <td><strong>{money(rowAmt)}</strong></td>
-                          <td><input style={{...inputStyle,minWidth:120}} placeholder="Optional" value={row.remarks} onChange={e=>updateOtRow(row.key,{remarks:e.target.value})}/></td>
-                          <td><button type="button" className="outline mini-action danger" disabled={otModalRows.length===1} onClick={()=>setOtModalRows(rows=>rows?rows.filter((_,i)=>i!==idx):rows)}><Trash2 size={13}/></button></td>
+                          <td><select style={inputStyle} value={row.employeeId} onChange={e=>{const id=e.target.value;updateOtRow(row.key,{employeeId:id,hourlyRate:id?defaultOtRateFor(id):0});}}><option value="">Select staff</option>{otModalStaff.map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select></td>
+                          <td><input type="number" min="0.25" step="0.25" placeholder="2.5" style={inputStyle} value={row.hours||''} onChange={e=>updateOtRow(row.key,{hours:Number(e.target.value)||0})}/></td>
+                          <td><input type="number" min="1" step="1" placeholder="100" style={inputStyle} value={row.hourlyRate||''} onChange={e=>updateOtRow(row.key,{hourlyRate:Number(e.target.value)||0})}/></td>
+                          <td style={{whiteSpace:'nowrap'}}><strong>{money(rowAmt)}</strong></td>
+                          <td><input style={inputStyle} placeholder="Optional" value={row.remarks} onChange={e=>updateOtRow(row.key,{remarks:e.target.value})}/></td>
+                          <td style={{textAlign:'center'}}><button type="button" className="outline mini-action danger" disabled={otModalRows.length===1} onClick={()=>setOtModalRows(rows=>rows?rows.filter((_,i)=>i!==idx):rows)}><Trash2 size={13}/></button></td>
                         </tr>;
                       })}
                     </tbody>
                   </table>
                 </div>
-                {otError&&<p className="stock-form-error" role="alert" style={{marginTop:10}}>{otError}</p>}
+                {otError&&<p className="stock-form-error" role="alert" style={{marginTop:4}}>{otError}</p>}
               </div>
               <div className="form-actions" style={{padding:'12px 20px',display:'flex',justifyContent:'space-between',alignItems:'center'}}>
                 <button type="button" className="outline" onClick={()=>{const last=otModalRows[otModalRows.length-1];setOtModalRows(rows=>rows?[...rows,{key:crypto.randomUUID(),date:last?.date||new Date().toISOString().slice(0,10),employeeId:last?.employeeId||'',hours:0,hourlyRate:last?.hourlyRate||0,remarks:''}]:rows);}}><Plus size={14}/> Add Row</button>
@@ -1731,7 +1926,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
       </section>;
     })()}
 
-    {wageTab==='salary'&&<StaffWorkPaySummary mode="salary" employees={unitFilteredEmployees} workEntries={workEntries} workTypes={workTypes} advances={advances} salaryHistory={salaryHistory} attendance={attendance} overtimeEntries={overtimeEntries} company={company} unitLabel={multiUnit&&garmentUnitFilter!=='All'&&garmentUnitFilter!=='__unassigned__'?garmentUnitFilter:(multiUnit&&employeeId?employees.find(e=>e.id===employeeId)?.unit:undefined)} employeeId={employeeId} from={from} to={to} onPaySalary={id=>{setEmployeeId(id);setWorkForm(f=>({...f,employeeId:id}));openPayModal();}} onViewSlip={slip=>setViewHistory(slip)} onPrintBreakdown={(id,withRate)=>{setEmployeeId(id);setWorkForm(f=>({...f,employeeId:id}));setBreakdownShowRate(withRate);setShowWorkBreakdownPrint(true);}} onSendSms={openExternalSalarySms} />}
+    {wageTab==='salary'&&<StaffWorkPaySummary mode="salary" employees={unitFilteredEmployees} workEntries={workEntries} workTypes={workTypes} advances={advances} salaryHistory={salaryHistory} attendance={attendance} overtimeEntries={overtimeEntries} company={company} unitLabel={multiUnit&&garmentUnitFilter!=='All'&&garmentUnitFilter!=='__unassigned__'?garmentUnitFilter:(multiUnit&&employeeId?employees.find(e=>e.id===employeeId)?.unit:undefined)} employeeId={employeeId} from={from} to={to} onPaySalary={id=>{setEmployeeId(id);openPayModal();}} onViewSlip={slip=>setViewHistory(slip)} onPrintBreakdown={(id,withRate)=>{setEmployeeId(id);setBreakdownShowRate(withRate);setShowWorkBreakdownPrint(true);}} onSendSms={openExternalSalarySms} />}
 
     {wageTab==='salary'&&salarySubTab==='individual'&&<>
 
@@ -1793,7 +1988,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
       )}</>}
 
-    {wageTab==='history'&&<><Stats values={[[ 'Payments',String(salaryHistoryRows.length),employeeId ? 'for selected employee' : 'all employees'],[ 'Total Gross',money(filteredSalaryHistory.reduce((a,b)=>a+(b.gross||0),0)),'total work amount'],[ 'Total Net Paid',money(filteredSalaryHistory.reduce((a,b)=>a+(b.netPayable||0),0)),'after recovery'],[ 'Last Paid',filteredSalaryHistory[0]?.paidDate||'-','most recent' ]]}/><Table paged={true} title="Salary history" copy="Each payment snapshots its slip values and can be reprinted" headers={['SAL ID','EMPLOYEE','PAID DATE','PERIOD','SALARY TYPE','WORK DAYS','PIECES','GROSS','RECOVERED','NET PAYABLE','MODE']} rows={salaryHistoryRows} actions={r=>{const pay=salaryHistory.find(x=>x.id===r[0]);return pay?<div className="dropdown-action-cell"><button type="button" className="outline mini-action dropdown-trigger" onClick={e=>{e.stopPropagation();const rect=(e.currentTarget as HTMLElement).getBoundingClientRect();const pos={top:rect.bottom+4,left:Math.max(8,rect.right-160)};setHistoryDropdownPos(openHistoryAction===pay.id?null:pos);setOpenHistoryAction(openHistoryAction===pay.id?null:pay.id)}}>Actions <span className="dropdown-arrow"/></button>{openHistoryAction===pay.id&&historyDropdownPos&&<div className="dropdown-menu" style={{top:historyDropdownPos.top,left:historyDropdownPos.left}}><button type="button" className="dropdown-item" onClick={()=>{setOpenHistoryAction(null);setHistoryDropdownPos(null);setViewHistory(pay)}}><Printer size={14}/> Print Slip</button><button type="button" className="dropdown-item" onClick={()=>{setOpenHistoryAction(null);setHistoryDropdownPos(null);openExternalSalarySms(pay.employeeId,pay)}}><MessageSquare size={14}/> Send SMS</button><button type="button" className="dropdown-item danger" onClick={()=>{setOpenHistoryAction(null);setHistoryDropdownPos(null);setDeleteTarget(pay);setMasterAuth({username:'',password:''});setMasterError('')}}><Trash2 size={14}/> Delete</button></div>}</div>:null}}/></>}
+    {wageTab==='history'&&<><Stats values={[[ 'Payments',String(salaryHistoryRows.length),employeeId ? 'for selected employee' : 'all employees'],[ 'Total Gross',money(filteredSalaryHistory.reduce((a,b)=>a+(b.gross||0),0)),'total work amount'],[ 'Total Net Paid',money(filteredSalaryHistory.reduce((a,b)=>a+(b.netPayable||0),0)),'after recovery'],[ 'Last Paid',filteredSalaryHistory[0]?.paidDate||'-','most recent' ]]}/><Table paged={true} title="Salary history" copy="Each payment snapshots its slip values and can be reprinted" headers={['SAL ID','EMPLOYEE','PAID DATE','PERIOD','SALARY TYPE','WORK DAYS','PIECES','GROSS','RECOVERED','NET PAYABLE','MODE']} rows={salaryHistoryRows} actions={r=>{const pay=salaryHistory.find(x=>x.id===r[0]);return pay?<div className="dropdown-action-cell"><button type="button" className="outline mini-action dropdown-trigger" onClick={e=>{e.stopPropagation();const rect=(e.currentTarget as HTMLElement).getBoundingClientRect();const pos={top:rect.bottom+4,left:Math.max(8,rect.right-160)};setHistoryDropdownPos(openHistoryAction===pay.id?null:pos);setOpenHistoryAction(openHistoryAction===pay.id?null:pay.id)}}>Actions <span className="dropdown-arrow"/></button>{openHistoryAction===pay.id&&historyDropdownPos&&<div className="dropdown-menu" style={{top:historyDropdownPos.top,left:historyDropdownPos.left}}><button type="button" className="dropdown-item" onClick={()=>{setOpenHistoryAction(null);setHistoryDropdownPos(null);setViewHistory(pay)}}><Printer size={14}/> Print Slip</button>{pay.proofFile&&<button type="button" className="dropdown-item" onClick={()=>{setOpenHistoryAction(null);setHistoryDropdownPos(null);setSalaryPreviewProof({name:pay.proofFileName||`${pay.id}-proof`,dataUrl:pay.proofFile!});}}><Eye size={14}/> View Proof</button>}<button type="button" className="dropdown-item" onClick={()=>{setOpenHistoryAction(null);setHistoryDropdownPos(null);openExternalSalarySms(pay.employeeId,pay)}}><MessageSquare size={14}/> Send SMS</button><button type="button" className="dropdown-item danger" onClick={()=>{setOpenHistoryAction(null);setHistoryDropdownPos(null);setDeleteTarget(pay);setMasterAuth({username:'',password:''});setMasterError('')}}><Trash2 size={14}/> Delete</button></div>}</div>:null}}/></>}
 
     {wageTab==='masters'&&<>
 
@@ -1875,6 +2070,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
             <label>Search work type<input list="work-type-search-options" placeholder="Type or select work type" autoComplete="off" value={workTypeSearch} onChange={event=>{setWorkTypeSearch(event.target.value);setWorkTypePage(1)}}/><datalist id="work-type-search-options">{workTypes.filter(row=>!workTypeStatus||row.status===workTypeStatus).map(row=><option key={row.id} value={row.name}>{workTypeCode(row)} · {row.unit}</option>)}</datalist></label>
             <label>Status<select value={workTypeStatus} onChange={event=>{setWorkTypeStatus(event.target.value);setWorkTypePage(1)}}><option value="">All statuses</option><option>Active</option><option>Inactive</option></select></label>
             <button type="button" className="outline" onClick={()=>{setWorkTypeSearch('');setWorkTypeStatus('');setWorkTypePage(1)}}>Clear Filters</button>
+            <button type="button" className="outline" onClick={openImportWorkModal}><Upload size={16}/> Import from Image</button>
             <button type="button" className="primary work-type-add-shortcut" onClick={()=>{setNewWorkTypes([emptyWorkType()]);setWorkTypeAddError('');setShowAddWorkType(true)}}><Plus size={18}/> Add Work Type</button>
           </div>
 
@@ -1996,6 +2192,57 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
           <button type="button" className="outline work-type-add-row" onClick={()=>setNewWorkTypes(rows=>[...rows,emptyWorkType()])}><Plus size={16}/> Add Row</button>
           {workTypeAddError&&<p role="alert" className="stock-form-error">{workTypeAddError}</p>}
           </div><div className="form-actions"><button type="button" className="outline" onClick={()=>setShowAddWorkType(false)}>Cancel</button><button type="submit" className="primary"><Save size={16}/> {newWorkTypes.length===1?'Save Work Type':`Save ${newWorkTypes.length} Work Types`}</button></div></form>
+        </section></div>,document.body)}
+        {importWorkModal&&createPortal(<div className="stock-modal-overlay bom-modal-overlay"><section className="card measurement-form bom-template-modal" style={{maxWidth:860,width:'95vw',padding:0,overflow:'hidden'}} role="dialog" aria-modal="true" aria-label="Import Work Types from Image" onClick={e=>e.stopPropagation()}>
+          <div className="form-title" style={{margin:0,padding:'16px 20px',background:'#dbeafe',borderBottom:'1px solid #93c5fd'}}><div><h3 style={{margin:0,color:'#1e3a8a'}}>Import Work Types from Image</h3><p style={{margin:'3px 0 0',color:'#1e40af'}}>Upload a rate sheet photo, extract items using Gemini 3.5 Flash Lite, review and import.</p></div><button type="button" className="bom-modal-close" aria-label="Close import modal" onClick={()=>!importWorkModal.extracting&&setImportWorkModal(null)}><X size={20}/></button></div>
+          <div style={{display:'grid',gap:14,padding:'16px 20px',maxHeight:'68vh',overflowY:'auto'}}>
+            <div style={{display:'flex',flexWrap:'wrap',gap:12,alignItems:'flex-end'}}>
+              <label style={{flex:'1 1 240px',display:'flex',flexDirection:'column',gap:6,margin:0,fontSize:12.5,fontWeight:600,color:'#334155'}}>Rate sheet (Image or PDF)<input type="file" accept="image/*,application/pdf,.pdf" style={{width:'100%',padding:'6px 8px',border:'1px solid #cbd5e1',borderRadius:8,background:'#fff',boxSizing:'border-box'}} onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{const dataUrl=await readImageOrPdfToDataUrl(file);setImportWorkModal(m=>m?{...m,image:dataUrl,error:''}:m);}catch(err){setImportWorkModal(m=>m?{...m,error:(err as Error).message}:m);}}}/></label>
+              <label style={{flex:'1 1 240px',display:'flex',flexDirection:'column',gap:6,margin:0,fontSize:12.5,fontWeight:600,color:'#334155'}}>Gemini API Key (saved locally)<input type="password" placeholder="AIza..." style={{width:'100%',padding:'8px 10px',border:'1px solid #cbd5e1',borderRadius:8,background:'#fff',boxSizing:'border-box'}} value={importWorkModal.apiKeyInput} onChange={e=>{const val=e.target.value;setStoredGeminiApiKey(val);setImportWorkModal(m=>m?{...m,apiKeyInput:val}:m);}}/></label>
+              <button type="button" className="primary" style={{height:38,whiteSpace:'nowrap',margin:0}} disabled={!importWorkModal.image||importWorkModal.extracting} onClick={async()=>{
+                setImportWorkModal(m=>m?{...m,extracting:true,error:''}:m);
+                try{
+                  const extracted=await extractWorkRatesFromImage(importWorkModal.image,importWorkModal.apiKeyInput);
+                  const byName=new Map(workTypes.map(w=>[w.name.trim().toLowerCase(),w]));
+                  const items=extracted.map((item,idx)=>{
+                    const match=byName.get(item.name.trim().toLowerCase())||null;
+                    return {key:`${idx}-${Date.now()}`,selected:!match||importWorkModal.duplicateAction==='update',name:item.name,rate:item.rate,unit:importWorkModal.defaultUnit,existing:match};
+                  });
+                  setImportWorkModal(m=>m?{...m,extracting:false,items,error:items.length?'':'No work items with numeric rates found in this image.'}:m);
+                }catch(err){
+                  setImportWorkModal(m=>m?{...m,extracting:false,error:(err as Error).message}:m);
+                }
+              }}>{importWorkModal.extracting?'Extracting...':'Extract Rates with AI'}</button>
+            </div>
+            {importWorkModal.image&&<div style={{display:'flex',gap:14,alignItems:'flex-end',flexWrap:'wrap',padding:'10px 12px',background:'#f8fafc',border:'1px solid #e2e8f0',borderRadius:8}}>
+              {importWorkModal.image.startsWith('data:application/pdf')?<span style={{padding:'10px 14px',background:'#dbeafe',color:'#1e3a8a',borderRadius:6,fontSize:12.5,fontWeight:700}}>PDF ready for AI extraction</span>:<img src={importWorkModal.image} alt="Rate sheet preview" style={{maxHeight:90,maxWidth:160,borderRadius:6,border:'1px solid #cbd5e1',objectFit:'contain',background:'#fff'}}/>}
+              <label style={{display:'flex',flexDirection:'column',gap:6,margin:0,fontSize:12.5,fontWeight:600,color:'#334155',minWidth:140}}>Default Unit<input style={{padding:'7px 10px',border:'1px solid #cbd5e1',borderRadius:8,background:'#fff'}} value={importWorkModal.defaultUnit} onChange={e=>{const u=e.target.value;setImportWorkModal(m=>m?{...m,defaultUnit:u,items:m.items.map(r=>({...r,unit:u}))}:m);}}/></label>
+              <label style={{display:'flex',flexDirection:'column',gap:6,margin:0,fontSize:12.5,fontWeight:600,color:'#334155',minWidth:160}}>If name exists<select style={{padding:'7px 10px',border:'1px solid #cbd5e1',borderRadius:8,background:'#fff'}} value={importWorkModal.duplicateAction} onChange={e=>setImportWorkModal(m=>m?{...m,duplicateAction:e.target.value as 'skip'|'update'}:m)}><option value="skip">Skip existing</option><option value="update">Update rate</option></select></label>
+            </div>}
+            {importWorkModal.error&&<p role="alert" className="stock-form-error" style={{margin:0}}>{importWorkModal.error}</p>}
+            {importWorkModal.items.length>0&&<div style={{maxHeight:'40vh',overflowY:'auto',border:'1px solid #e2e8f0',borderRadius:8}}>
+              <table style={{width:'100%',borderCollapse:'collapse',fontSize:13}}>
+                <thead><tr style={{background:'#f8fafc'}}><th style={{padding:6,width:32}}><input type="checkbox" checked={importWorkModal.items.every(r=>r.selected)} onChange={e=>{const checked=e.target.checked;setImportWorkModal(m=>m?{...m,items:m.items.map(r=>({...r,selected:checked}))}:m);}}/></th><th style={{padding:6,textAlign:'left'}}>Work type</th><th style={{padding:6,width:100,textAlign:'left'}}>Rate</th><th style={{padding:6,width:95,textAlign:'left'}}>Unit</th><th style={{padding:6,width:120,textAlign:'left'}}>Status</th><th style={{padding:6,width:60}}></th></tr></thead>
+                <tbody>
+                  {importWorkModal.items.map(row=><tr key={row.key} style={{borderTop:'1px solid #f1f5f9'}}>
+                    <td style={{padding:6,textAlign:'center'}}><input type="checkbox" checked={row.selected} onChange={e=>setImportWorkModal(m=>m?{...m,items:m.items.map(r=>r.key===row.key?{...r,selected:e.target.checked}:r)}:m)}/></td>
+                    <td style={{padding:4}}><input style={{width:'100%',boxSizing:'border-box'}} value={row.name} onChange={e=>setImportWorkModal(m=>m?{...m,items:m.items.map(r=>r.key===row.key?{...r,name:e.target.value}:r)}:m)}/></td>
+                    <td style={{padding:4}}><input style={{width:'100%',boxSizing:'border-box'}} type="number" min="0" step="0.01" value={row.rate} onChange={e=>setImportWorkModal(m=>m?{...m,items:m.items.map(r=>r.key===row.key?{...r,rate:Number(e.target.value)||0}:r)}:m)}/></td>
+                    <td style={{padding:4}}><input style={{width:'100%',boxSizing:'border-box'}} value={row.unit} onChange={e=>setImportWorkModal(m=>m?{...m,items:m.items.map(r=>r.key===row.key?{...r,unit:e.target.value}:r)}:m)}/></td>
+                    <td style={{padding:6,fontSize:12}}>{row.existing?<span style={{color:'#b45309',fontWeight:600}}>Exists ({money(row.existing.rate)})</span>:<span style={{color:'#15803d',fontWeight:600}}>New</span>}</td>
+                    <td style={{padding:4}}><button type="button" className="outline mini-action danger" onClick={()=>setImportWorkModal(m=>m?{...m,items:m.items.filter(r=>r.key!==row.key)}:m)}><Trash2 size={14}/></button></td>
+                  </tr>)}
+                </tbody>
+              </table>
+            </div>}
+          </div>
+          <div className="form-actions" style={{padding:'12px 20px',margin:0,borderTop:'1px solid #e2e8f0',justifyContent:'space-between'}}>
+            <button type="button" className="outline" onClick={()=>setImportWorkModal(m=>m?{...m,items:[...m.items,{key:`manual-${Date.now()}`,selected:true,name:'',rate:0,unit:m.defaultUnit,existing:null}]}:m)}><Plus size={14}/> Add Row</button>
+            <div style={{display:'flex',gap:8}}>
+              <button type="button" className="outline" onClick={()=>setImportWorkModal(null)}>Cancel</button>
+              <button type="button" className="primary" disabled={!importWorkModal.items.some(r=>r.selected&&r.name.trim())} onClick={handleImportWorkSave}><Save size={15}/> Import {importWorkModal.items.filter(r=>r.selected&&r.name.trim()).length} Work Types</button>
+            </div>
+          </div>
         </section></div>,document.body)}
         </>
 
@@ -2728,16 +2975,16 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   {deleteTarget&&<div className="salary-modal-overlay" onClick={()=>setDeleteTarget(null)}><div className="salary-modal salary-delete-modal" onClick={e=>e.stopPropagation()}><h3><Trash2 size={18}/> Delete salary slip</h3><p>Deleting slip <strong>{deleteTarget.id}</strong> for <strong>{deleteTarget.from} to {deleteTarget.to}</strong> removes it permanently. Only the <strong>master</strong> user can delete salary slips.</p><div className="simple-form"><label>Username<input autoFocus value={masterAuth.username} onChange={e=>setMasterAuth({...masterAuth,username:e.target.value})} placeholder="master"/></label><label>Password<input type="password" value={masterAuth.password} onChange={e=>setMasterAuth({...masterAuth,password:e.target.value})} onKeyDown={e=>{if(e.key==='Enter')confirmMasterDelete()}} placeholder="Password"/></label></div>{masterError&&<p className="startup-error">{masterError}</p>}<div className="salary-modal-actions"><button className="outline" onClick={()=>setDeleteTarget(null)}>Cancel</button><button className="danger-btn" disabled={masterBusy||!masterAuth.username||!masterAuth.password} onClick={confirmMasterDelete}><Trash2 size={14}/> {masterBusy?'Deleting...':'Verify & delete'}</button></div></div></div>}
 
-  {payModalOpen&&employee&&createPortal(<div className="stock-modal-overlay bom-modal-overlay"><section className="card measurement-form bom-template-modal" style={{maxWidth:780,width:'95vw'}} role="dialog" aria-modal="true" aria-label="Pay Salary" onClick={e=>e.stopPropagation()}>
-    <div className="form-title">
+  {payModalOpen&&employee&&createPortal(<div className="stock-modal-overlay bom-modal-overlay"><section className="card measurement-form bom-template-modal" style={{maxWidth:780,width:'95vw',padding:0,overflow:'hidden'}} role="dialog" aria-modal="true" aria-label="Pay Salary" onClick={e=>e.stopPropagation()}>
+    <div className="form-title" style={{margin:0,padding:'16px 20px',background:'#bfdbfe',borderBottom:'1px solid #93c5fd'}}>
       <div>
-        <h3>Pay Salary — {employee.name} ({employee.id})</h3>
-        <p>{salaryType} · Period {from} to {to} · {totalProduction} pcs completed{otHoursTotal>0?` · ${otHoursTotal} OT hrs`:''}</p>
+        <h3 style={{margin:0,color:'#1e3a8a'}}>Pay Salary — {employee.name} ({employee.id})</h3>
+        <p style={{margin:'3px 0 0',color:'#1e40af'}}>{salaryType} · Period {from} to {to} · {salaryType==='Piece Rate'?`${totalProduction} pcs completed`:`${workedDaysCount} ${workedDaysCount===1?'day':'days'} worked`}{otHoursTotal>0?` · ${otHoursTotal} OT hrs`:''}</p>
       </div>
       <button type="button" className="outline" onClick={cancelPayModal}>Close</button>
     </div>
-    <div style={{padding:'16px 20px'}}>
-      <div style={{display:'grid',gridTemplateColumns:'repeat(5,minmax(0,1fr))',gap:10,padding:'12px 14px',background:'#f8fafc',border:'1px solid #dbeafe',borderRadius:10,marginBottom:16}}>
+    <div style={{padding:'16px 20px',maxHeight:'72vh',overflowY:'auto'}}>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(5,minmax(0,1fr))',gap:10,padding:'12px 14px',background:'#f8fafc',border:'1px solid #bfdbfe',borderRadius:10,marginBottom:16}}>
         <div><small style={{display:'block',fontSize:11,color:'#64748b'}}>Gross Work Salary</small><strong style={{fontSize:14,color:'#1e3a8a'}}>{money(totalWork)}</strong></div>
         <div><small style={{display:'block',fontSize:11,color:'#64748b'}}>Pending Advance</small><strong style={{fontSize:14,color:'#1e3a8a'}}>{money(pendingAdvance)}</strong></div>
         <div><small style={{display:'block',fontSize:11,color:'#64748b'}}>Advance Recovered</small><strong style={{fontSize:14,color:'#1e3a8a'}}>{money(safeRecover)}</strong></div>
@@ -2756,6 +3003,13 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
         <label>Payment Mode<select value={mode} onChange={e=>setMode(e.target.value as 'Cash'|'UPI'|'Bank')}><option>Cash</option><option>UPI</option><option>Bank</option></select></label>
         <label>Payment Date<input type="date" value={payModalDate} onChange={e=>setPayModalDate(e.target.value)}/></label>
         <label>Remarks<input value={payModalRemarks} onChange={e=>setPayModalRemarks(e.target.value)} placeholder="Optional note"/></label>
+        <div className="wide" style={{display:'grid',gap:6}}>
+          <label>Payment Proof (optional — UPI / Bank screenshot or PDF)
+            <input type="file" accept="image/*,.pdf" onChange={async e=>{const file=e.target.files?.[0];e.target.value='';if(!file)return;try{const att=await readAndCompressAttachment(file);setPayProof(att);setPayProofError('');}catch(err){setPayProofError(err instanceof Error?err.message:'Unable to attach payment proof.');}}}/>
+          </label>
+          {payProof&&<div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',fontSize:12,color:'#15803d',fontWeight:600}}><span>{payProof.name}</span><button type="button" className="outline mini-action" onClick={()=>setSalaryPreviewProof(payProof)}>Preview</button><button type="button" className="outline mini-action" onClick={()=>{setPayProof(null);setPayProofError('');}}>Remove</button></div>}
+          {payProofError&&<small role="alert" style={{display:'block',color:'#dc2626'}}>{payProofError}</small>}
+        </div>
       </div>
       <label style={{display:'inline-flex',alignItems:'center',gap:8,fontSize:13,color:'#334155',marginTop:10,cursor:'pointer'}}><input type="checkbox" checked={payModalSms} onChange={e=>setPayModalSms(e.target.checked)}/> Open Salary Slip &amp; SMS preview after saving</label>
     </div>
@@ -2773,7 +3027,8 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   {showWorkBreakdownPrint&&<PrintPreview doc={workBreakdownDoc} onClose={()=>setShowWorkBreakdownPrint(false)}/>}
 
-  {viewHistory&&<PrintPreview extra={<SalarySmsAction payment={viewHistory} name={employees.find(e=>e.id===viewHistory.employeeId)?.name||viewHistory.employeeId} phone={employees.find(e=>e.id===viewHistory.employeeId)?.mobile} companyName={company.name}/>} doc={slipDoc(viewHistory as SalaryPayment)} onClose={()=>setViewHistory(null)}/>}
+  {viewHistory&&<PrintPreview extra={<div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>{viewHistory.proofFile&&<button type="button" className="outline" onClick={()=>setSalaryPreviewProof({name:viewHistory.proofFileName||`${viewHistory.id}-proof`,dataUrl:viewHistory.proofFile!})}><Eye size={14}/> View Proof</button>}<SalarySmsAction payment={viewHistory} name={employees.find(e=>e.id===viewHistory.employeeId)?.name||viewHistory.employeeId} phone={employees.find(e=>e.id===viewHistory.employeeId)?.mobile} companyName={company.name}/></div>} doc={slipDoc(viewHistory as SalaryPayment)} onClose={()=>setViewHistory(null)}/>}
+  {salaryPreviewProof&&<AttachmentPreviewModal file={salaryPreviewProof} onClose={()=>setSalaryPreviewProof(null)}/>}
 
   {viewEntry&&createPortal(<div className="stock-modal-overlay" onClick={()=>setViewEntry(null)}><article className="card measurement-form detail-modal" onClick={e=>e.stopPropagation()}><div className="form-title"><div><h2>Work entry details</h2><p>{employees.find(e=>e.id===viewEntry.employeeId)?.name||viewEntry.employeeId} • {viewEntry.date}</p></div><button className="outline" onClick={()=>setViewEntry(null)}>Close</button></div><div className="detail-grid"><div><span>Date</span><strong>{viewEntry.date}</strong></div><div><span>Employee</span><strong>{employees.find(e=>e.id===viewEntry.employeeId)?.name||viewEntry.employeeId}</strong></div><div><span>Work type</span><strong>{workTypeCode(viewEntry.workType)} - {viewEntry.workType.name}</strong></div><div><span>Quantity</span><strong>{viewEntry.quantity}</strong></div><div><span>Rate</span><strong>{money(viewEntry.workType.rate)}</strong></div><div><span>Amount</span><strong>{money(viewEntry.amount)}</strong></div><div><span>Remarks</span><strong>{viewEntry.remarks||'-'}</strong></div></div><div className="form-actions"><button className="primary" onClick={()=>setViewEntry(null)}>Close</button></div></article></div>,document.body)}
 

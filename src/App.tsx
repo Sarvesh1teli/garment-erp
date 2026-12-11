@@ -28,6 +28,7 @@ import type { AdvanceEntry, Assignment, AttendanceEntry, Employee, GarmentPrice,
 import { Placeholder } from './shared/ui';
 import { useStoredState } from './shared/utils';
 import { GarmentTypesProvider } from './shared/GarmentTypes';
+import { GarmentUnitContext } from './shared/GarmentUnitContext';
 
 const nav = [
   ['Dashboard',LayoutDashboard],
@@ -106,6 +107,12 @@ function AppWorkspace({ currentUser, onLogout }: AppProps) {
   const [companySettings, setCompanySettings] = useStoredState<CompanySettings>('garment-company-settings', defaultCompanySettings);
   const [moduleSettings, setModuleSettings] = useStoredState<ModuleSettings>('garment-module-settings', defaultModuleSettings);
   const [unitSettings, setUnitSettings] = useStoredState('garment-unit-settings', defaultGarmentUnitSettings);
+  const [activeUnit, setActiveUnit] = useStoredState('garment-active-unit', '');
+  const multiUnit = Boolean(unitSettings.enabled && unitSettings.units.length > 0);
+  useEffect(() => {
+    if (!multiUnit && activeUnit) setActiveUnit('');
+    else if (multiUnit && activeUnit && activeUnit !== '__common__' && !unitSettings.units.includes(activeUnit)) setActiveUnit('');
+  }, [multiUnit, activeUnit, unitSettings.units, setActiveUnit]);
   const [garmentPrices, setGarmentPrices] = useStoredState<GarmentPrice[]>('garment-prices', defaultGarmentPrices);
 
   const [businessMode]=useStoredState<BusinessMode>('garment-business-mode','both');
@@ -184,7 +191,37 @@ function AppWorkspace({ currentUser, onLogout }: AppProps) {
 
       <main>
         <DesktopUpdates />
-        {!allowed(page)?<section className="content"><h2>Access unavailable</h2><p>Ask the Owner to enable a module for your account.</p></section>:page === 'Dashboard' ? <DashboardPage allowFinancial={allowed('Billing & Payments')} assignments={assignments} schools={schools} students={students} onNavigate={handleNavigate} /> :
+        {multiUnit && (
+          <div className="no-print" style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: 12, padding: '10px 20px', background: activeUnit ? 'linear-gradient(90deg, #eff6ff 0%, #dbeafe 50%, #eff6ff 100%)' : 'linear-gradient(90deg, #f8fafc 0%, #eef2ff 50%, #f8fafc 100%)', borderBottom: activeUnit ? '2px solid #93c5fd' : '1.5px solid #cbd5e1' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.6px', color: '#1e40af' }}>
+              <span style={{ width: 9, height: 9, borderRadius: '50%', background: activeUnit ? '#16a34a' : '#2563eb', boxShadow: activeUnit ? '0 0 0 3px rgba(22,163,74,0.2)' : '0 0 0 3px rgba(37,99,235,0.18)', flexShrink: 0 }} />
+              <span>Active Garment Unit</span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, textAlign: 'center' }}>
+              <span style={{ fontSize: 19, fontWeight: 800, letterSpacing: '0.4px', color: '#1e3a8a', textTransform: 'uppercase' }}>
+                {activeUnit === '__common__' ? 'Common / Shared' : (activeUnit || 'All Garment Units')}
+              </span>
+              <span style={{ padding: '3px 10px', borderRadius: 999, fontSize: 11, fontWeight: 700, background: activeUnit ? '#1e3a8a' : '#475569', color: '#fff', whiteSpace: 'nowrap' }}>
+                {activeUnit === '__common__' ? 'Shared Stock' : activeUnit ? 'Unit Scoped' : 'Consolidated'}
+              </span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8 }}>
+              <span style={{ fontSize: 11.5, fontWeight: 700, color: '#475569' }}>Switch:</span>
+              <select
+                aria-label="Active Garment Unit"
+                value={activeUnit}
+                onChange={e => setActiveUnit(e.target.value)}
+                style={{ padding: '6px 12px', borderRadius: 8, border: '1.5px solid #60a5fa', background: '#fff', fontWeight: 700, color: '#0f172a', fontSize: 13, cursor: 'pointer' }}
+              >
+                <option value="">All Units</option>
+                {unitSettings.units.map(u => <option key={u} value={u}>{u}</option>)}
+                <option value="__common__">Common / Shared</option>
+              </select>
+            </div>
+          </div>
+        )}
+        <GarmentUnitContext.Provider value={{ multiUnit, units: unitSettings.units || [], activeUnit: multiUnit ? activeUnit : '', setActiveUnit }}>
+        {!allowed(page)?<section className="content"><h2>Access unavailable</h2><p>Ask the Owner to enable a module for your account.</p></section>:page === 'Dashboard' ? <DashboardPage allowFinancial={allowed('Billing & Payments')} assignments={assignments} schools={schools} students={students} customers={customers} onNavigate={handleNavigate} /> :
           page === 'School Orders' ? <SchoolOrdersPage schools={schools} businessName={companySettings.name} /> :
           page === 'SMS Gateway' ? <GatewaySettingsPage company={companySettings} /> :
           page === 'Customers & Schools' ? <CustomersSchools allowFinancial={allowed('Billing & Payments')} businessMode={businessMode} key={`customers-${customerResetKey}`} company={companySettings} customers={customers} setCustomers={setCustomers} schools={schools} setSchools={setSchools} students={students} garmentPrices={garmentPrices} onNavigate={handleNavigate} navParams={navParams} /> :
@@ -206,9 +243,10 @@ function AppWorkspace({ currentUser, onLogout }: AppProps) {
           page === 'Billing & Payments' ? <BillingPaymentsPage businessMode={businessMode} company={companySettings} customers={customers} schools={schools} students={students} navParams={navParams} onNavigate={handleNavigate} /> :
           page === 'Expenses' ? <ExpensesPage unitSettings={unitSettings} /> :
           page === 'Delivery' ? <DeliveryPage company={companySettings} customers={customers} schools={schools} onNavigate={handleNavigate} /> :
-          page === 'Reports' ? <ReportsPage schools={schools} employees={employeeRecords} workTypes={workTypes} advances={advances} workEntries={workEntries} assignments={assignments} customers={customers} /> :
+          page === 'Reports' ? <ReportsPage schools={schools} employees={employeeRecords} workTypes={workTypes} advances={advances} workEntries={workEntries} assignments={assignments} customers={customers} company={companySettings} unitSettings={unitSettings} /> :
           page === 'Settings' ? <SettingsPage isOwner={isOwner} company={companySettings} setCompany={setCompanySettings} modules={moduleSettings} setModules={setModuleSettings} moduleLabels={moduleLabels} unitSettings={unitSettings} setUnitSettings={setUnitSettings} /> :
           <Placeholder title={page} />}
+        </GarmentUnitContext.Provider>
       </main>
     </div>
   );

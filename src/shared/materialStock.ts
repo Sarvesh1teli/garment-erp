@@ -66,7 +66,7 @@ export function moveMaterialStock(rows:MaterialRow[],name:string,subcategory:str
   const found=rows.filter(r=>materialKey(r[1],r[2])===materialKey(name,subcategory));
   if(found.length!==1)throw Error('Select a valid item and subcategory.');
   validateMaterialQuantity(Math.abs(delta),found[0][3]);
-  if(Number(found[0][4])+delta<0)throw Error('Not enough stock in this subcategory.');
+  if(Number(found[0][4])+delta<0)throw Error(`Not enough stock in this subcategory (Available: ${Number(found[0][4])} ${found[0][3]}).`);
   return rows.map(r=>{
     if(r!==found[0])return r;
     const nextQty=String(Number((Number(r[4])+delta).toPrecision(15)));

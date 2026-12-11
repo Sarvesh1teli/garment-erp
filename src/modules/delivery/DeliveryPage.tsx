@@ -11,6 +11,7 @@ import { displayDate } from '../../shared/dateDisplay';
 import { useStoredState } from '../../shared/utils';
 import { sendSmsViaGateway, formatStockOutSms, type SmsLanguage } from '../../shared/sms';
 import { SmsComposerModal, type SmsDraft } from '../../shared/SmsComposerModal';
+import { matchesActiveUnit, resolvedActiveUnit, useGarmentUnit } from '../../shared/GarmentUnitContext';
 
 const today=()=>new Date().toISOString().slice(0,10);
 const nextChallanNo=(challans:DeliveryChallan[])=>{
@@ -25,9 +26,14 @@ function ChallanDocument({challan,company}:{challan:DeliveryChallan;company:Comp
 
 export function DeliveryPage({company,customers,schools=[],onNavigate}:{company:CompanySettings;customers:string[][];schools?:School[];onNavigate?:(page:string,params?:Record<string,unknown>)=>void}){
   const commerce=useCommerce();
+  const { multiUnit, activeUnit } = useGarmentUnit();
+  const unitTag=resolvedActiveUnit(activeUnit,multiUnit);
   const [tab,setTab]=useState<'dispatch'|'challans'|'create'>(commerce?'dispatch':'challans');
   const [challans,setChallans]=useStoredState<DeliveryChallan[]>('garment-delivery-challans',[]);
-  const [form,setForm]=useState<DeliveryChallan>(()=>emptyChallan(customers,challans));
+  const unitChallans=challans.filter(c=>matchesActiveUnit(c.garmentUnit,activeUnit,multiUnit));
+  const unitCustomers=customers.filter(c=>matchesActiveUnit(c[6],activeUnit,multiUnit));
+  const unitSchools=schools.filter(s=>matchesActiveUnit(s.garmentUnit,activeUnit,multiUnit));
+  const [form,setForm]=useState<DeliveryChallan>(()=>emptyChallan(unitCustomers,challans));
   const [originalNo,setOriginalNo]=useState<string|null>(null);
   const [preview,setPreview]=useState<DeliveryChallan|null>(null);
   const [confirmDeleteChallan,setConfirmDeleteChallan]=useState<DeliveryChallan|null>(null);
@@ -37,7 +43,7 @@ export function DeliveryPage({company,customers,schools=[],onNavigate}:{company:
   const [smsSending,setSmsSending]=useState(false);
 
   const pickCustomer=(id:string)=>{const customer=customers.find(item=>item[0]===id);if(customer)setForm(current=>({...current,customer:customer[1],phone:customer[3],address:customer[4]}))};
-  const activeCustomers=customers.filter(c=>(c[5]||'Active')==='Active');
+  const activeCustomers=unitCustomers.filter(c=>(c[5]||'Active')==='Active');
   const challanCustomerOptions=(()=>{const list=[...activeCustomers];if(form.customer&&!list.some(c=>c[1]===form.customer)){const c=customers.find(x=>x[1]===form.customer);if(c)list.push(c)}return list.map(customer=><option key={customer[0]} value={customer[0]}>{customer[1]}</option>)})();
 
   const reviewChallanSms=(c:DeliveryChallan,lang:SmsLanguage=smsLang)=>{
@@ -68,10 +74,10 @@ export function DeliveryPage({company,customers,schools=[],onNavigate}:{company:
     const number=form.challanNo.trim();
     if(!number||!form.customer.trim()||!form.product.trim()||form.qty<=0){setMessage('Challan number, customer, product and quantity are required.');return}
     if(challans.some(challan=>challan.challanNo===number&&challan.challanNo!==originalNo)){setMessage('Challan number already exists.');return}
-    const saved={...form,challanNo:number};
+    const saved={...form,challanNo:number,...(unitTag&&!form.garmentUnit?{garmentUnit:unitTag}:{})};
     const nextList=[saved,...challans.filter(challan=>challan.challanNo!==originalNo&&challan.challanNo!==number)];
     setChallans(nextList);
-    setForm(emptyChallan(customers,nextList));
+    setForm(emptyChallan(unitCustomers,nextList));
     setOriginalNo(null);
     setMessage(`Delivery challan ${number} saved.`);
     if(saved.phone){
@@ -83,18 +89,18 @@ export function DeliveryPage({company,customers,schools=[],onNavigate}:{company:
   const editChallan=(challan:DeliveryChallan)=>{setForm(challan);setOriginalNo(challan.challanNo);setTab('create')};
   const deleteChallan=(challan:DeliveryChallan)=>setConfirmDeleteChallan(challan);
   const confirmDeleteChallanFn=()=>{if(!confirmDeleteChallan)return;setChallans(current=>current.filter(item=>item.challanNo!==confirmDeleteChallan.challanNo));setMessage(`Delivery challan ${confirmDeleteChallan.challanNo} deleted.`);setConfirmDeleteChallan(null);};
-  const rows=challans.map(challan=>[challan.challanNo,challan.date,challan.customer,challan.product,`${challan.qty} ${challan.unit}`,challan.vehicle||'-',challan.status]);
+  const rows=unitChallans.map(challan=>[challan.challanNo,challan.date,challan.customer,challan.product,`${challan.qty} ${challan.unit}`,challan.vehicle||'-',challan.status]);
 
   return <section className="content delivery-page">
     {message&&<div className="toast"><span className="toast-dot"/>{message}</div>}
     <div className="measurement-tabs wage-tabs">{commerce&&<button className={tab==='dispatch'?'active':''} onClick={()=>setTab('dispatch')}>Dispatch Bills</button>}
-      <button className={tab==='challans'?'active':''} onClick={()=>setTab('challans')}><Truck size={16}/><span>Manual Challans<small>{challans.length} records</small></span></button>
-      <button className={tab==='create'?'active':''} onClick={()=>{setForm(emptyChallan(customers,challans));setOriginalNo(null);setTab('create')}}><Plus size={16}/><span>Create Challan<small>complete dispatch details</small></span></button>
+      <button className={tab==='challans'?'active':''} onClick={()=>setTab('challans')}><Truck size={16}/><span>Manual Challans<small>{unitChallans.length} records</small></span></button>
+      <button className={tab==='create'?'active':''} onClick={()=>{setForm(emptyChallan(unitCustomers,challans));setOriginalNo(null);setTab('create')}}><Plus size={16}/><span>Create Challan<small>complete dispatch details</small></span></button>
     </div>
     {commerce&&tab!=='dispatch'&&<p className="commerce-note">Manual challans are delivery paperwork only. Use Dispatch Bills for stock-linked delivery; a manual challan does not create an invoice or deduct stock.</p>}
-    {tab==='dispatch'&&commerce&&<QuickSales company={company} schools={schools} customers={customers} deliveryOnly onExistingInvoice={()=>onNavigate?.('Billing & Payments',{tab:'quick'})}/>}{tab==='challans'&&<>
+    {tab==='dispatch'&&commerce&&<QuickSales company={company} schools={unitSchools} customers={unitCustomers} deliveryOnly onExistingInvoice={()=>onNavigate?.('Billing & Payments',{tab:'quick'})}/>}{tab==='challans'&&<>
       <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12,flexWrap:'wrap',gap:8}}>
-        <Stats values={[[ 'Challans',String(challans.length),'dispatch records'],['Ready',String(challans.filter(item=>item.status==='Ready').length),'to deliver'],['Delivered',String(challans.filter(item=>item.status==='Delivered').length),'completed'],['Cancelled',String(challans.filter(item=>item.status==='Cancelled').length),'cancelled' ]]}/>
+        <Stats values={[[ 'Challans',String(unitChallans.length),'dispatch records'],['Ready',String(unitChallans.filter(item=>item.status==='Ready').length),'to deliver'],['Delivered',String(unitChallans.filter(item=>item.status==='Delivered').length),'completed'],['Cancelled',String(unitChallans.filter(item=>item.status==='Cancelled').length),'cancelled' ]]}/>
         <div style={{display:'flex',alignItems:'center',gap:6,background:'#fff',padding:'6px 12px',borderRadius:8,border:'1px solid #cbd5e1'}}>
           <span style={{fontSize:12,fontWeight:700,color:'#475569'}}>SMS Language:</span>
           <select value={smsLang} onChange={e=>setSmsLang(e.target.value as SmsLanguage)} style={{padding:'4px 8px',fontSize:12,borderRadius:6,border:'1px solid #cbd5e1'}}>

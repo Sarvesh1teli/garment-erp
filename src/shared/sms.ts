@@ -107,6 +107,40 @@ export function formatStockOutSms({
   return smsText(language,en,kn,hi);
 }
 
+export function formatMaterialSaleSms({
+  customerName,
+  billNo,
+  date,
+  item,
+  subcategory,
+  quantity,
+  unit,
+  total,
+  paid,
+  pending,
+  companyName = "Your Business",
+  language = "english",
+}: {
+  customerName: string;
+  billNo: string;
+  date: string;
+  item: string;
+  subcategory: string;
+  quantity: number;
+  unit: string;
+  total: number;
+  paid: number;
+  pending: number;
+  companyName?: string;
+  language?: SmsLanguage;
+}): string {
+  const mat = subcategory && subcategory !== "-" ? `${item} (${subcategory})` : item;
+  const en = `Dear ${customerName}, Material Bill ${billNo} (${date}) for ${quantity} ${unit} ${mat}: Total Rs.${total.toLocaleString("en-IN")}, Paid Rs.${paid.toLocaleString("en-IN")}, Balance Rs.${pending.toLocaleString("en-IN")}. - ${companyName}`;
+  const kn = `ಆತ್ಮೀಯ ${customerName}, ಬಿಲ್ ${billNo} (${date}) - ${quantity} ${unit} ${mat}: ಒಟ್ಟು ರೂ.${total.toLocaleString("en-IN")}, ಪಾವತಿ ರೂ.${paid.toLocaleString("en-IN")}, ಬಾಕಿ ರೂ.${pending.toLocaleString("en-IN")}. - ${companyName}`;
+  const hi = `प्रिय ${customerName}, बिल ${billNo} (${date}) - ${quantity} ${unit} ${mat}: कुल रु.${total.toLocaleString("en-IN")}, भुगतान रु.${paid.toLocaleString("en-IN")}, बकाया रु.${pending.toLocaleString("en-IN")}. - ${companyName}`;
+  return smsText(language, en, kn, hi);
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 3. INVOICE & PAYMENT RECEIPT TEMPLATES
 // ─────────────────────────────────────────────────────────────────────────────

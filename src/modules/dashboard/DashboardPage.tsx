@@ -9,17 +9,20 @@ import { useState } from 'react';
 import { Table } from '../../shared/ui';
 import { money } from '../../shared/utils';
 import { useCommerceState, useCommerce } from '../../shared/CommerceContext';
+import { matchesActiveUnit, useGarmentUnit } from '../../shared/GarmentUnitContext';
 import type { Assignment, Employee, WorkEntry, SalaryPayment, Invoice, InvoicePayment, School, SchoolStock, StockSale, Student } from '../../shared/types';
 
 const parseMoney = (value = '') => Number((value.match(/\d[\d,]*(?:\.\d+)?/)?.[0] || '0').replace(/,/g, ''));
 const assignmentQty = (assignment: Assignment) => assignment.works.reduce((sum, work) => sum + work.qty, 0);
 const assignmentDone = (assignment: Assignment) => assignment.works.reduce((sum, work) => sum + Math.min(work.done, work.qty), 0);
 
-export function DashboardPage({ assignments, schools, students, onNavigate, allowFinancial=true }: { allowFinancial?:boolean; assignments: Assignment[]; schools: School[]; students: Student[]; onNavigate?:(page:string,params?:Record<string,unknown>)=>void }) {
+export function DashboardPage({ assignments, schools, students, customers: propCustomers, onNavigate, allowFinancial=true }: { allowFinancial?:boolean; assignments: Assignment[]; schools: School[]; students: Student[]; customers?: string[][]; onNavigate?:(page:string,params?:Record<string,unknown>)=>void }) {
   const commerce=useCommerce();
+  const { multiUnit, activeUnit } = useGarmentUnit();
   const [businessMode]=useCommerceState<BusinessMode>('garment-business-mode','both');
   const [generalOrders]=useCommerceState<ProductionOrder[]>('garment-general-production',[]);
-  const [customers]=useCommerceState<string[][]>('garment-customers',[]);
+  const [storedCustomers]=useCommerceState<string[][]>('garment-customers',[]);
+  const customers=propCustomers||storedCustomers;
   const [employees]=useCommerceState<Employee[]>('garment-employees',[]);
   const [manualWorkEntries]=useCommerceState<WorkEntry[]>('garment-work-entries',[]);
   const workEntries=useJobWork()?.entries||manualWorkEntries;
@@ -40,20 +43,34 @@ export function DashboardPage({ assignments, schools, students, onNavigate, allo
 
   const changeFy = (value: string) => { const year = Number(value.slice(0, 4)); setFy(value); setFrom(`${year}-04-01`); setTo(`${year + 1}-03-31`); };
   const inPeriod = (date?: string) => !!date && date >= from && date <= to;
-  const periodSales = sales.filter(sale => sale.fulfilment!=='reserved' && inPeriod(sale.date));
-  const periodExpenses = expenses.filter(row => inPeriod(row[5]));
-  const periodSalaries = salaryHistory.filter(payment => inPeriod(payment.paidDate));
+  const unitSchools = schools.filter(school => matchesActiveUnit(school.garmentUnit, activeUnit, multiUnit));
+  const unitCustomers = customers.filter(row => matchesActiveUnit(row[6], activeUnit, multiUnit));
+  const unitEmployees = employees.filter(employee => matchesActiveUnit((employee as Employee & { unit?: string }).unit, activeUnit, multiUnit));
+  const unitEmployeeIds = new Set(unitEmployees.map(employee => employee.id));
+  const unitAssignments = assignments.filter(assignment => matchesActiveUnit(assignment.garmentUnit, activeUnit, multiUnit));
+  const unitGeneralOrders = generalOrders.filter(order => matchesActiveUnit(order.garmentUnit, activeUnit, multiUnit));
+  const unitSchoolStock = schoolStock.filter(stock => matchesActiveUnit(stock.garmentUnit, activeUnit, multiUnit));
+  const unitCommerceSchoolStock = (commerce?.schoolStock || []).filter(stock => matchesActiveUnit(stock.garmentUnit, activeUnit, multiUnit));
+  const unitCommerceCustomerStock = (commerce?.customerStock || []).filter(stock => matchesActiveUnit(stock.garmentUnit, activeUnit, multiUnit));
+  const allInvoices = commerce?.invoices || storedInvoices;
+  const saleMatchesUnit = (sale: StockSale) => matchesActiveUnit(sale.garmentUnit || allInvoices.find(i => i.invoiceNo === sale.invoiceNo)?.garmentUnit, activeUnit, multiUnit);
+  const unitSales = sales.filter(saleMatchesUnit);
+  const unitCommerceSales = (commerce?.sales || []).filter(saleMatchesUnit);
+  const unitWorkEntries = workEntries.filter(entry => unitEmployeeIds.has(entry.employeeId));
+  const periodSales = unitSales.filter(sale => sale.fulfilment!=='reserved' && inPeriod(sale.date));
+  const periodExpenses = expenses.filter(row => matchesActiveUnit(row[10], activeUnit, multiUnit) && inPeriod(row[5]));
+  const periodSalaries = salaryHistory.filter(payment => unitEmployeeIds.has(payment.employeeId) && inPeriod(payment.paidDate));
   const staffSalaryTotal = periodSalaries.reduce((sum, payment) => sum + payment.netPayable, 0);
   const expenseTotal = periodExpenses.reduce((sum, row) => sum + parseMoney(row[6]), 0) + staffSalaryTotal;
   const expenseEntryCount = periodExpenses.length + periodSalaries.length;
   const deliveredPieces = periodSales.reduce((sum, sale) => sum + Number(sale.count || 0), 0);
-  const readyPieces = commerce?readyBalances(commerce.schoolStock,commerce.customerStock,commerce.sales).reduce((sum,row)=>sum+row.available,0):schoolStock.reduce((sum, stock) => sum + Math.max(0, Number(stock.count || 0)), 0);
-  const activeSchools = schools.filter(school => school.status === 'Active').length;
-  const assignedPieces = assignments.reduce((sum, assignment) => sum + assignmentQty(assignment), 0)+(businessMode==='shop'?generalOrders.reduce((sum,order)=>sum+order.lines.reduce((sum,row)=>sum+row.quantity,0),0):0);
-  const completedPieces = assignments.reduce((sum, assignment) => sum + assignmentDone(assignment), 0)+(businessMode==='shop'?generalOrders.reduce((sum,order)=>sum+order.lines.reduce((sum,row)=>sum+row.done,0),0):0);
+  const readyPieces = commerce?readyBalances(unitCommerceSchoolStock,unitCommerceCustomerStock,unitCommerceSales).reduce((sum,row)=>sum+row.available,0):unitSchoolStock.reduce((sum, stock) => sum + Math.max(0, Number(stock.count || 0)), 0);
+  const activeSchools = unitSchools.filter(school => school.status === 'Active').length;
+  const assignedPieces = unitAssignments.reduce((sum, assignment) => sum + assignmentQty(assignment), 0)+(businessMode==='shop'?unitGeneralOrders.reduce((sum,order)=>sum+order.lines.reduce((sum,row)=>sum+row.quantity,0),0):0);
+  const completedPieces = unitAssignments.reduce((sum, assignment) => sum + assignmentDone(assignment), 0)+(businessMode==='shop'?unitGeneralOrders.reduce((sum,order)=>sum+order.lines.reduce((sum,row)=>sum+row.done,0),0):0);
 
-  const schoolProgress = schools.map(school => {
-    const history=schoolOrderHistory(school.name,bulkOrders,students,sales);
+  const schoolProgress = unitSchools.map(school => {
+    const history=schoolOrderHistory(school.name,bulkOrders,students,unitSales);
     const orders=history.orders.filter(order=>order.year===fy&&(!order.date||inPeriod(order.date)));
     const orderGroups = new Map<string, { required: number; delivered: number }>();
     for (const order of orders) {
@@ -74,7 +91,7 @@ export function DashboardPage({ assignments, schools, students, onNavigate, allo
     const groups=new Map<string,number>();
     orders.forEach(order=>{const key=JSON.stringify([order.gender,order.garment,order.size]);groups.set(key,(groups.get(key)||0)+order.required);});
     let produced=0;
-    for(const [key,required] of groups){const [gender,garment,size]=JSON.parse(key) as string[];const count=schoolStock.filter(stock=>stock.school===school.name&&stock.gender===gender&&stock.garment===garment&&stock.size===size&&inPeriod(stock.date)).reduce((sum,stock)=>sum+stock.count,0);produced+=Math.min(required,Math.max(0,count));}
+    for(const [key,required] of groups){const [gender,garment,size]=JSON.parse(key) as string[];const count=unitSchoolStock.filter(stock=>stock.school===school.name&&stock.gender===gender&&stock.garment===garment&&stock.size===size&&inPeriod(stock.date)).reduce((sum,stock)=>sum+stock.count,0);produced+=Math.min(required,Math.max(0,count));}
     return {statusCounts,name:school.name,ordered,produced,delivered,pending,production:Math.max(0,ordered-Math.max(produced,delivered)),active:new Set(orders.filter(order=>order.pendingDel>0).map(order=>order.reference)).size};
   });
   const statusTotals = schoolProgress.reduce((totals, school) => ({
@@ -100,7 +117,7 @@ export function DashboardPage({ assignments, schools, students, onNavigate, allo
   const pendingDelivery=schoolProgress.reduce((sum,row)=>sum+row.pending,0);
   const pendingProduction=businessMode==='shop'?Math.max(0,assignedPieces-completedPieces):schoolProgress.reduce((sum,row)=>sum+row.production,0);
   const attentionSchools=schoolProgress.filter(row=>row.pending>0||row.production>0).sort((a,b)=>b.production-a.production||b.pending-a.pending||a.name.localeCompare(b.name));
-  const output=employees.map(employee=>({name:employee.name,quantity:workEntries.filter(entry=>entry.employeeId===employee.id&&inPeriod(entry.date)).reduce((sum,entry)=>sum+entry.quantity,0)})).filter(row=>row.quantity>0).sort((a,b)=>b.quantity-a.quantity||a.name.localeCompare(b.name));
+  const output=unitEmployees.map(employee=>({name:employee.name,quantity:unitWorkEntries.filter(entry=>entry.employeeId===employee.id&&inPeriod(entry.date)).reduce((sum,entry)=>sum+entry.quantity,0)})).filter(row=>row.quantity>0).sort((a,b)=>b.quantity-a.quantity||a.name.localeCompare(b.name));
   const totalOutput=output.reduce((sum,row)=>sum+row.quantity,0);
   const expenseCategories=new Map<string,{name:string;amount:number}>();
   const addExpense=(category:string,amount:number)=>{if(!Number.isFinite(amount)||amount<=0)return;const name=category.trim()||'Other expenses';const key=name.toLowerCase();const current=expenseCategories.get(key);expenseCategories.set(key,{name:current?.name||name,amount:(current?.amount||0)+amount});};
@@ -113,23 +130,23 @@ export function DashboardPage({ assignments, schools, students, onNavigate, allo
   const hoveredExpense=expenseSlices.find(row=>row.name===chartHover);
   const chartBackground=expenseSlices.length?`conic-gradient(${expenseSlices.map(row=>`${row.colour} ${row.start}% ${row.end}%`).join(', ')})`:'#e4eeeb';
 
-  const invoices=commerce?.invoices||storedInvoices;
+  const invoices=allInvoices.filter(invoice=>matchesActiveUnit(invoice.garmentUnit,activeUnit,multiUnit));
   const payments=commerce?.payments||storedPayments;
   const periodBills=invoices.filter(invoice=>inPeriod(invoice.invoiceDate));
   const paidTotal=periodBills.reduce((sum,invoice)=>sum+payments.filter(payment=>payment.invoiceNo===invoice.invoiceNo&&payment.mode!=='Return credit').reduce((paid,payment)=>paid+Number(payment.amount||0),0),0);
   const dueTotal=periodBills.reduce((sum,invoice)=>sum+Math.max(0,invoice.totalAmount-payments.filter(payment=>payment.invoiceNo===invoice.invoiceNo).reduce((paid,payment)=>paid+Number(payment.amount||0)+Number(payment.discount||0),0)),0);
   const cards=[
-    {title:'Active Orders',value:String(businessMode==='shop'?generalOrders.filter(order=>order.lines.some(line=>line.done<line.quantity)).length:activeOrderCount),note:'pending or partly delivered',icon:ClipboardList,tone:'blue',page:'Production',params:{tab:businessMode==='shop'?'general':'school'}},
+    {title:'Active Orders',value:String(businessMode==='shop'?unitGeneralOrders.filter(order=>order.lines.some(line=>line.done<line.quantity)).length:activeOrderCount),note:'pending or partly delivered',icon:ClipboardList,tone:'blue',page:'Production',params:{tab:businessMode==='shop'?'general':'school'}},
     {title:'In Production',value:`${pendingProduction} Pcs`,note:'still to produce',icon:Scissors,tone:'orange',page:'Production',params:{}},
     {title:'Ready Stock',value:`${readyPieces} Pcs`,note:'available now · all years',icon:Boxes,tone:'green',page:'Inventory',params:{}},
-    {title:'Pending Delivery',value:`${businessMode==='shop'?(commerce?readyBalances(commerce.schoolStock,commerce.customerStock,commerce.sales).reduce((sum,row)=>sum+row.reserved,0):0):pendingDelivery} Pcs`,note:'awaiting delivery',icon:Truck,tone:'purple',page:'Production',params:{}},
+    {title:'Pending Delivery',value:`${businessMode==='shop'?(commerce?readyBalances(unitCommerceSchoolStock,unitCommerceCustomerStock,unitCommerceSales).reduce((sum,row)=>sum+row.reserved,0):0):pendingDelivery} Pcs`,note:'awaiting delivery',icon:Truck,tone:'purple',page:'Production',params:{}},
     ...(allowFinancial?[
       {title:'Paid',value:hideAmounts?'••••':money(paidTotal),note:'towards selected bills',icon:WalletCards,tone:'teal',page:'Billing & Payments',params:{tab:'invoices',status:'All',year:fy,from,to}},
       {title:'Payment Due',value:hideAmounts?'••••':money(dueTotal),note:'current balance · selected bills',icon:CircleAlert,tone:'red',page:'Billing & Payments',params:{tab:'invoices',status:'Outstanding',year:fy,from,to}}
     ]:[])
   ];
   return <section className="content dashboard-page business-dashboard">
-    <div className="dashboard-heading"><div><h1 className="dashboard-colour-title">Garment ERP Dashboard</h1><div className="dashboard-title-badges"><span><Building2 size={13}/>{businessMode==='shop'?customers.filter(row=>(row[5]||'Active')==='Active').length:activeSchools} {businessMode==='shop'?'Active Customers':'Active Schools'}</span><span><Users size={13}/>{employees.filter(employee=>employee.status==='Active').length} Active Staff</span></div></div><div className="filterbar salary-filter yearwise-filter"><label>Financial Year<select value={fy} onChange={event => changeFy(event.target.value)}><option>{`${currentFyStart}-${String((currentFyStart + 1) % 100).padStart(2, '0')}`}</option><option>{`${currentFyStart - 1}-${String(currentFyStart % 100).padStart(2, '0')}`}</option></select></label><label>From<input type="date" value={from} onChange={event => setFrom(event.target.value)} /></label><label>To<input type="date" value={to} onChange={event => setTo(event.target.value)} /></label></div></div>
+    <div className="dashboard-heading"><div><h1 className="dashboard-colour-title">Garment ERP Dashboard</h1><div className="dashboard-title-badges"><span><Building2 size={13}/>{businessMode==='shop'?unitCustomers.filter(row=>(row[5]||'Active')==='Active').length:activeSchools} {businessMode==='shop'?'Active Customers':'Active Schools'}</span><span><Users size={13}/>{unitEmployees.filter(employee=>employee.status==='Active').length} Active Staff</span></div></div><div className="filterbar salary-filter yearwise-filter"><label>Financial Year<select value={fy} onChange={event => changeFy(event.target.value)}><option>{`${currentFyStart}-${String((currentFyStart + 1) % 100).padStart(2, '0')}`}</option><option>{`${currentFyStart - 1}-${String(currentFyStart % 100).padStart(2, '0')}`}</option></select></label><label>From<input type="date" value={from} onChange={event => setFrom(event.target.value)} /></label><label>To<input type="date" value={to} onChange={event => setTo(event.target.value)} /></label></div></div>
     {allowFinancial&&<div className="dashboard-amount-controls"><span>Payments show current totals for bills dated in the selected range.</span><button className="outline" onClick={()=>setHideAmounts(value=>!value)}>{hideAmounts?<Eye size={14}/>:<EyeOff size={14}/>} {hideAmounts?'Show amounts':'Hide amounts'}</button></div>}
     <div className="dashboard-overview-cards" aria-label="Dashboard overview">{cards.map(card=><button type="button" key={card.title} className={`dashboard-overview-card tone-${card.tone}`} onClick={()=>onNavigate?.(card.page,card.params)}><span className="overview-card-icon"><card.icon size={19}/></span><span className="overview-card-copy"><span>{card.title}</span><strong>{card.value}</strong><small>{card.note}</small></span></button>)}</div>
     <div className={`dashboard-main-panels ${businessMode==='shop'?'shop-dashboard-panels':''}`}>
@@ -163,7 +180,7 @@ export function DashboardPage({ assignments, schools, students, onNavigate, allo
 
     </div>
 
-    {businessMode==='shop'&&commerce?<Table title="Ready garment availability" copy="Available stock after sales and reservations" headers={['STOCK FOR','GARMENT','SIZE','ON HAND','RESERVED','AVAILABLE']} rows={readyBalances(commerce.schoolStock,commerce.customerStock,commerce.sales).map(row=>[row.party||'General Stock',row.garment,row.size,String(row.physical),String(row.reserved),String(row.available)])} paged/>:
+    {businessMode==='shop'&&commerce?<Table title="Ready garment availability" copy="Available stock after sales and reservations" headers={['STOCK FOR','GARMENT','SIZE','ON HAND','RESERVED','AVAILABLE']} rows={readyBalances(unitCommerceSchoolStock,unitCommerceCustomerStock,unitCommerceSales).map(row=>[row.party||'General Stock',row.garment,row.size,String(row.physical),String(row.reserved),String(row.available)])} paged/>:
       <Table title="Schools Needing Attention" copy={attentionSchools.length?'Up to five schools with pending production or delivery':'All school orders completed.'} headers={['SCHOOL','PENDING PRODUCTION','PENDING DELIVERY']} rows={attentionSchools.slice(0,5).map(row=>[row.name,`${row.production} pcs`,`${row.pending} pcs`])} action={<button className="outline" onClick={()=>onNavigate?.('Production',{tab:'schools',attentionSchools:attentionSchools.map(row=>row.name)})}>View All</button>}/>}
 
 

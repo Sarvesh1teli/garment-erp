@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, CheckCircle2, IndianRupee, Plus, Printer, Save, Users, Edit, Trash2, X, Search, RotateCcw } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Eye, IndianRupee, Plus, Printer, Save, Users, Edit, Trash2, X, Search, RotateCcw } from 'lucide-react';
 import type { CompanySettings } from '../settings/SettingsPage';
 import type { Employee as StaffEmployee, GarmentUnitSettings, SalaryType } from '../../shared/types';
 import { defaultCompanySettings, defaultGarmentUnitSettings } from '../../shared/defaults';
 import { CompanyPrintHeader, PrintPreview } from '../../shared/ui';
+import { VoiceStaffEntryButton } from '../../shared/VoiceStaffEntryButton';
+import { useGarmentUnit } from '../../shared/GarmentUnitContext';
 
 export type { StaffEmployee };
 type WorkType={id:string;name:string;rate:number;status:'Active'|'Inactive';unit:string};
@@ -23,12 +25,14 @@ type StaffManagementProps={
 };
 
 const money=(value:number)=>`Rs. ${value.toLocaleString('en-IN')}`;
-const STAFF_ROLES=['Staff','Tailor','Helper','Cutting Master','Finishing / Packing','Supervisor','Accountant','Other'] as const;
+const STAFF_ROLES=['Tailor','Helper','Cutting Master','Finishing / Packing','Supervisor','Accountant','Other'] as const;
 
 export function StaffManagement({employees,setEmployees,workTypes,advances,activeTab,onTabChange,company=defaultCompanySettings,unitSettings=defaultGarmentUnitSettings}:StaffManagementProps){
   const multiUnit = Boolean(unitSettings.enabled && unitSettings.units.length > 0);
   const unitOptions = unitSettings.units || [];
-  const [unitFilter, setUnitFilter] = useState('All');
+  const { activeUnit } = useGarmentUnit();
+  const [unitFilter, setUnitFilter] = useState(() => activeUnit === '__common__' ? '__unassigned__' : (activeUnit || 'All'));
+  useEffect(() => { setUnitFilter(activeUnit === '__common__' ? '__unassigned__' : (activeUnit || 'All')); }, [activeUnit]);
   const [roleFilter, setRoleFilter] = useState('All');
   const [nameFilter, setNameFilter] = useState('');
   const [keywordFilter, setKeywordFilter] = useState('');
@@ -37,7 +41,8 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
   const [statusFilter, setStatusFilter] = useState<'All'|'Active'|'Inactive'|'Left'>('All');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [savedToast, setSavedToast] = useState('');
+  const [savedPopup, setSavedPopup] = useState<{ title: string; message: string } | null>(null);
+  const [viewingEmp, setViewingEmp] = useState<StaffEmployee | null>(null);
   
   const [editingEmp, setEditingEmp] = useState<StaffEmployee | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
@@ -94,7 +99,7 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
   const emptyStaffRow = (): StaffRowDraft => ({
     key: crypto.randomUUID(),
     name: '',
-    type: 'Staff',
+    type: 'Tailor',
     mobile: '',
     address: '',
     joiningDate: new Date().toISOString().slice(0, 10),
@@ -156,7 +161,13 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
 
   const totalPages=Math.max(1,Math.ceil(sortedEmployees.length/pageSize));
   const pageEmployees=useMemo(()=>sortedEmployees.slice((page-1)*pageSize,page*pageSize),[sortedEmployees,page,pageSize]);
-  const active=employees.filter(e=>e.status==='Active').length;
+  const unitEmployees=useMemo(()=>employees.filter(e=>{
+    if (!multiUnit || unitFilter === 'All') return true;
+    if (unitFilter === '__unassigned__') return !e.unit;
+    return e.unit === unitFilter;
+  }),[employees,multiUnit,unitFilter]);
+  const unitEmployeeIds=useMemo(()=>new Set(unitEmployees.map(e=>e.id)),[unitEmployees]);
+  const active=unitEmployees.filter(e=>e.status==='Active').length;
   useEffect(()=>setPage(1),[appliedName,appliedKeyword,nameFilter,keywordFilter,statusFilter,roleFilter,pageSize]);
   useEffect(()=>{if(page>totalPages)setPage(totalPages)},[page,totalPages]);
   
@@ -164,8 +175,7 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
   
   const saveEmployeeRow=(emp:StaffEmployee)=>{
     setEmployees(current=>current.map(e=>e.id===emp.id?{...emp}:e));
-    setSavedToast(`✓ Saved staff record for ${emp.id} ${emp.name}`);
-    window.setTimeout(()=>setSavedToast(''),3500);
+    setSavedPopup({ title: 'Staff Record Saved', message: `Saved staff record for ${emp.id} · ${emp.name}.` });
   };
 
   const handleUpdateModalSubmit = (e: React.FormEvent) => {
@@ -181,8 +191,7 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
   const confirmDeleteStaff = () => {
     if (!deleteTarget) return;
     setEmployees(prev => prev.filter(e => e.id !== deleteTarget.id));
-    setSavedToast(`Deleted staff record for ${deleteTarget.name}`);
-    window.setTimeout(() => setSavedToast(''), 3500);
+    setSavedPopup({ title: 'Staff Record Deleted', message: `Deleted staff record for ${deleteTarget.name}.` });
     setDeleteTarget(null);
   };
 
@@ -192,13 +201,13 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
       setAddError('Enter a staff name for every row.');
       return;
     }
-    const maxId = employees.reduce((max, emp) => {
-      const m = emp.id.match(/EMP-(\d+)$/);
+    const maxId = [...employees.map(e => e.id), ...advances.map(a => a.employeeId)].reduce((max, empId) => {
+      const m = empId.match(/EMP-(\d+)$/);
       return m ? Math.max(max, Number(m[1])) : max;
     }, 0);
     const created: StaffEmployee[] = staffRows.map((row, idx) => ({
       id: `EMP-${String(maxId + idx + 1).padStart(3, '0')}`,
-      type: row.type || 'Staff',
+      type: row.type || 'Tailor',
       name: row.name.trim(),
       mobile: row.mobile.trim(),
       address: row.address.trim(),
@@ -210,17 +219,16 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
       ...(multiUnit && row.unit ? { unit: row.unit } : {}),
     }));
     setEmployees(current => [...created.reverse(), ...current]);
-    setSavedToast(
-      created.length === 1
-        ? `✓ Created staff record for ${created[0].id} ${created[0].name}`
-        : `✓ Created ${created.length} staff records`
-    );
-    window.setTimeout(() => setSavedToast(''), 3500);
+    setSavedPopup({
+      title: created.length === 1 ? 'Staff Record Created' : `${created.length} Staff Records Created`,
+      message: created.length === 1
+        ? `Created staff record for ${created[0].id} · ${created[0].name}.`
+        : `Successfully created ${created.length} staff records.`,
+    });
     closeAddModal();
   };
 
   return <section className="content">
-    {savedToast&&<div className="salary-success" style={{marginBottom:'16px'}}><CheckCircle2 size={16}/> {savedToast}</div>}
 
     <div className="filterbar labour-filter" style={{ flexDirection: 'column', alignItems: 'stretch', gap: '10px' }}>
       <div style={{ display: 'flex', flexWrap: 'nowrap', gap: '10px', alignItems: 'flex-end', width: '100%' }}>
@@ -244,7 +252,7 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
             style={{ width: '100%', minWidth: 0 }}
           />
         </label>
-        {multiUnit && (
+        {multiUnit && !activeUnit && (
           <label style={{ flex: '1.1 1 0', minWidth: 0 }}>
             Garment Unit
             <select value={unitFilter} onChange={e => setUnitFilter(e.target.value)} style={{ width: '100%', minWidth: 0 }}>
@@ -287,7 +295,7 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
       </div>
     </div>
       
-      <div className="metrics"><Metric title="Total Staff" value={String(employees.length)} note={`${active} active`} icon={<Users/>} tone="blue"/><Metric title="Active Staff" value={String(active)} note="available for entries" icon={<Users/>} tone="purple"/><Metric title="Inactive / Left" value={String(employees.filter(e=>e.status!=='Active').length)} note="not shown as active" icon={<AlertTriangle/>} tone="orange"/><Metric title="Pending Advances" value={money(advances.reduce((a,b)=>a+b.amount,0))} note="before recoveries" icon={<IndianRupee/>} tone="green"/></div>
+      <div className="metrics"><Metric title="Total Staff" value={String(unitEmployees.length)} note={`${active} active`} icon={<Users/>} tone="blue"/><Metric title="Active Staff" value={String(active)} note="available for entries" icon={<Users/>} tone="purple"/><Metric title="Inactive / Left" value={String(unitEmployees.filter(e=>e.status!=='Active').length)} note="not shown as active" icon={<AlertTriangle/>} tone="orange"/><Metric title="Pending Advances" value={money(advances.filter(a=>unitEmployeeIds.has(a.employeeId)).reduce((a,b)=>a+b.amount,0))} note="before recoveries" icon={<IndianRupee/>} tone="green"/></div>
       
       <article className="card jobs module-table staff-master-table">
         <div className="cardhead"><div><h2>Staff master</h2><p>Configure salary type (Piece Rate, Fixed Monthly, Daily Wage) and click Edit or Save to update staff records.</p></div></div>
@@ -300,9 +308,6 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
               ))}
               <th style={{ whiteSpace: 'nowrap', padding: '9px 6px' }}>RATE</th>
               {multiUnit && <th style={{ whiteSpace: 'nowrap', padding: '9px 6px' }}>UNIT</th>}
-              {([['JOINED', 'joiningDate']] as const).map(([label, key]) => (
-                <th key={label} style={{ whiteSpace: 'nowrap', padding: '9px 6px' }}><button type="button" className="table-sort-button" onClick={() => { setStaffSort(cur => ({ key, dir: cur?.key === key && cur.dir === 1 ? -1 : 1 })); setPage(1); }}>{label}<span aria-hidden="true">{staffSort?.key === key ? (staffSort.dir === 1 ? ' ↑' : ' ↓') : ' ↕'}</span></button></th>
-              ))}
               <th style={{ whiteSpace: 'nowrap', padding: '9px 8px', position: 'sticky', right: 0, zIndex: 3, background: '#225da5', color: '#fff', boxShadow: '-5px 0 8px -7px #456078' }}>ACTIONS</th>
             </tr>
           </thead>
@@ -317,7 +322,6 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
                 <td style={{ padding: '8px 6px' }}><select className="status-select" style={{ maxWidth: 108, padding: '4px 6px' }} value={st} onChange={event=>updateEmployee(e.id,{salaryType:event.target.value as SalaryType})}><option value="Piece Rate">Piece Rate</option><option value="Fixed Monthly">Fixed Monthly</option><option value="Daily Wage">Daily Wage</option></select></td>
                 <td style={{ padding: '8px 6px' }}>{st==='Fixed Monthly'?<input type="number" style={{width:'68px',padding:'4px 6px',border:'1px solid #dfe5e2',borderRadius:'6px'}} value={e.monthlySalary||0} onChange={event=>updateEmployee(e.id,{monthlySalary:Number(event.target.value)})} placeholder="Monthly"/>:st==='Daily Wage'?<input type="number" style={{width:'68px',padding:'4px 6px',border:'1px solid #dfe5e2',borderRadius:'6px'}} value={e.dailyRate||0} onChange={event=>updateEmployee(e.id,{dailyRate:Number(event.target.value)})} placeholder="Daily"/>:<span style={{whiteSpace:'nowrap'}}>Work Entries</span>}</td>
                 {multiUnit && <td style={{ padding: '8px 6px' }}><select className="status-select" style={{ maxWidth: 128, padding: '4px 6px' }} value={e.unit || ''} onChange={event => updateEmployee(e.id, { unit: event.target.value || undefined })}><option value="">Unassigned</option>{unitOptions.map(u => <option key={u} value={u}>{u}</option>)}</select></td>}
-                <td style={{ whiteSpace: 'nowrap', padding: '8px 6px' }}>{e.joiningDate}</td>
                 <td style={{ whiteSpace: 'nowrap', padding: '8px 8px', position: 'sticky', right: 0, zIndex: 2, background: '#fff', boxShadow: '-5px 0 8px -7px #456078' }}>
                   <div className="dropdown-action-cell">
                     <button
@@ -334,6 +338,16 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
                     </button>
                     {openStaffAction === e.id && dropdownPos && createPortal(
                       <div className="dropdown-menu" style={{ top: dropdownPos.top, left: dropdownPos.left, zIndex: 12000 }} onClick={evt => evt.stopPropagation()}>
+                        <button
+                          className="dropdown-item"
+                          onClick={() => {
+                            setOpenStaffAction(null);
+                            setDropdownPos(null);
+                            setViewingEmp({ ...e });
+                          }}
+                        >
+                          <Eye size={14} /> View
+                        </button>
                         <button
                           className="dropdown-item"
                           onClick={() => {
@@ -384,14 +398,39 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
       <article className="card jobs module-table staff-master-table"><div className="cardhead"><div><h2>Work type master</h2><p>Set rates in Work Calculation / Salary. Saved rates stay active until changed.</p></div></div><table><thead><tr><th>WORK TYPE</th><th>RATE</th><th>UNIT</th><th>STATUS</th></tr></thead><tbody>{workTypes.map(w=><tr key={w.id}><td><strong>{w.name}</strong></td><td>{money(w.rate)}</td><td>{w.unit}</td><td><span className={'status '+w.status.toLowerCase()}>{w.status}</span></td></tr>)}</tbody></table></article>
 
     {showAddModal && createPortal(
-      <div className="stock-modal-overlay bom-modal-overlay" onClick={closeAddModal}>
-        <section className="card measurement-form bom-template-modal work-type-batch-modal" style={{ maxWidth: 960, width: '95vw' }} role="dialog" aria-modal="true" aria-labelledby="add-staff-modal-title" onClick={event => event.stopPropagation()}>
-          <div className="form-title">
+      <div className="stock-modal-overlay bom-modal-overlay">
+        <section className="card measurement-form bom-template-modal work-type-batch-modal" style={{ maxWidth: 960, width: '95vw', padding: 0, overflow: 'hidden' }} role="dialog" aria-modal="true" aria-labelledby="add-staff-modal-title" onClick={event => event.stopPropagation()}>
+          <div className="form-title" style={{ background: '#dbeafe', borderBottom: '1px solid #93c5fd', margin: 0, padding: '16px 24px' }}>
             <div>
-              <h3 id="add-staff-modal-title">Add Staff</h3>
-              <p>Add one or more staff members with role, salary type, rate, joining date, and status.</p>
+              <h3 id="add-staff-modal-title" style={{ color: '#1e3a8a', margin: 0 }}>Add Staff</h3>
+              <p style={{ color: '#1e40af', margin: '3px 0 0' }}>Add one or more staff members with role, salary type, rate, joining date, and status.</p>
             </div>
-            <button type="button" className="bom-modal-close" aria-label="Close add staff form" onClick={closeAddModal}><X size={20} /></button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <VoiceStaffEntryButton
+                units={unitOptions}
+                onApply={parsed => {
+                  const mapped: StaffRowDraft[] = parsed.items.map(item => ({
+                    ...emptyStaffRow(),
+                    name: item.name,
+                    type: item.type,
+                    mobile: item.mobile,
+                    salaryType: item.salaryType,
+                    monthlySalary: item.monthlySalary,
+                    dailyRate: item.dailyRate,
+                    joiningDate: item.joiningDate || emptyStaffRow().joiningDate,
+                    address: item.address,
+                  }));
+                  if (!mapped.length) return;
+                  setStaffRows(prev =>
+                    prev.length === 1 && !prev[0].name.trim() && !prev[0].mobile.trim()
+                      ? mapped
+                      : [...prev, ...mapped]
+                  );
+                  setAddError('');
+                }}
+              />
+              <button type="button" className="bom-modal-close" aria-label="Close add staff form" onClick={closeAddModal}><X size={20} /></button>
+            </div>
           </div>
           <form className="garment-type-popup-form" onSubmit={saveStaffRows}>
             <div className="work-type-batch-body">
@@ -409,7 +448,7 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
                     <label>Mobile
                       <input placeholder="Optional" value={row.mobile} onChange={e => updateStaffRow(row.key, { mobile: e.target.value })} />
                     </label>
-                    {multiUnit && (
+                    {multiUnit && !activeUnit && (
                       <label>Garment Unit
                         <select value={row.unit} onChange={e => updateStaffRow(row.key, { unit: e.target.value })}>
                           <option value="">Unassigned</option>
@@ -471,7 +510,7 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
     )}
 
     {deleteTarget && createPortal(
-      <div className="salary-modal-overlay" onClick={() => setDeleteTarget(null)}>
+      <div className="salary-modal-overlay">
         <div className="salary-modal confirm-dialog" onClick={e => e.stopPropagation()}>
           <div className="confirm-icon"><Trash2 size={24} /></div>
           <h3>Delete staff record?</h3>
@@ -488,16 +527,16 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
     {/* ── Edit Staff Modal Dialog ────────────────────────────────────── */}
     {editingEmp && createPortal(
       <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.6)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000 }}>
-        <div style={{ background: '#fff', borderRadius: 12, width: 600, maxWidth: '95vw', padding: 24, boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+        <div style={{ background: '#fff', borderRadius: 12, width: 600, maxWidth: '95vw', overflow: 'hidden', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 24px', background: '#dbeafe', borderBottom: '1px solid #93c5fd' }}>
             <div>
-              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: '#0f172a' }}>Edit Staff Record ({editingEmp.id})</h3>
-              <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748b' }}>Update name, role, phone number, salary structure, and status.</p>
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: '#1e3a8a' }}>Edit Staff Record ({editingEmp.id})</h3>
+              <p style={{ margin: '2px 0 0', fontSize: 12, color: '#1e40af' }}>Update name, role, phone number, salary structure, and status.</p>
             </div>
-            <button onClick={() => setEditingEmp(null)} style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#64748b' }}><X size={20} /></button>
+            <button onClick={() => setEditingEmp(null)} style={{ border: 'none', background: 'none', cursor: 'pointer', color: '#1e3a8a' }}><X size={20} /></button>
           </div>
 
-          <form onSubmit={handleUpdateModalSubmit} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+          <form onSubmit={handleUpdateModalSubmit} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, padding: 24 }}>
             <div>
               <label style={{ fontSize: 12, fontWeight: 700, color: '#334155', display: 'block', marginBottom: 4 }}>Staff Name *</label>
               <input required value={editingEmp.name} onChange={e => setEditingEmp({ ...editingEmp, name: e.target.value })} style={{ width: '100%', padding: '8px 12px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 13 }} />
@@ -579,11 +618,64 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
       document.body
     )}
 
+    {viewingEmp && createPortal(
+      <div className="stock-modal-overlay bom-modal-overlay">
+        <article className="card measurement-form detail-modal" style={{ maxWidth: 640, width: '95vw', padding: 0, overflow: 'hidden' }} role="dialog" aria-modal="true" aria-label="Staff Details" onClick={e => e.stopPropagation()}>
+          <div className="form-title" style={{ margin: 0, padding: '16px 22px', background: '#dbeafe', borderBottom: '1px solid #93c5fd' }}>
+            <div>
+              <h3 style={{ margin: 0, color: '#1e3a8a' }}>{viewingEmp.name} ({viewingEmp.id})</h3>
+              <p style={{ margin: '3px 0 0', color: '#1e40af', fontSize: 12.5 }}>Complete staff record and salary configuration.</p>
+            </div>
+            <button type="button" className="bom-modal-close" aria-label="Close staff details" onClick={() => setViewingEmp(null)}><X size={18} /></button>
+          </div>
+          <div className="detail-grid" style={{ padding: '18px 22px' }}>
+            <div><span>Staff ID</span><strong>{viewingEmp.id}</strong></div>
+            <div><span>Name</span><strong>{viewingEmp.name}</strong></div>
+            <div><span>Role / Type</span><strong>{viewingEmp.type || 'Staff'}</strong></div>
+            <div><span>Mobile</span><strong>{viewingEmp.mobile || '-'}</strong></div>
+            <div><span>Salary Type</span><strong>{viewingEmp.salaryType || 'Piece Rate'}</strong></div>
+            <div><span>Rate / Salary</span><strong>{viewingEmp.salaryType === 'Fixed Monthly' ? `${money(viewingEmp.monthlySalary || 0)} / month` : viewingEmp.salaryType === 'Daily Wage' ? `${money(viewingEmp.dailyRate || 0)} / day` : 'Work Entries'}</strong></div>
+            {multiUnit && <div><span>Garment Unit</span><strong>{viewingEmp.unit || 'Unassigned'}</strong></div>}
+            <div><span>Joining Date</span><strong>{viewingEmp.joiningDate || '-'}</strong></div>
+            <div><span>Status</span><strong>{viewingEmp.status}</strong></div>
+            <div className="wide"><span>Address</span><strong>{viewingEmp.address || '-'}</strong></div>
+          </div>
+          <div className="form-actions" style={{ padding: '0 22px 18px', margin: 0 }}>
+            <button type="button" className="outline" onClick={() => { const emp = viewingEmp; setViewingEmp(null); setEditingEmp({ ...emp }); }}><Edit size={14} /> Edit</button>
+            <button type="button" className="primary" onClick={() => setViewingEmp(null)}>Close</button>
+          </div>
+        </article>
+      </div>,
+      document.body
+    )}
+
+    {savedPopup && createPortal(
+      <div className="stock-modal-overlay bom-modal-overlay">
+        <article className="card measurement-form" style={{ maxWidth: 420, width: '92vw', padding: 0, overflow: 'hidden' }} role="dialog" aria-modal="true" aria-label={savedPopup.title} onClick={e => e.stopPropagation()}>
+          <div className="form-title" style={{ margin: 0, padding: '14px 20px', background: '#dbeafe', borderBottom: '1px solid #93c5fd' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <CheckCircle2 size={20} color="#15803d" />
+              <h3 style={{ margin: 0, color: '#1e3a8a', fontSize: 16 }}>{savedPopup.title}</h3>
+            </div>
+            <button type="button" className="bom-modal-close" aria-label="Close popup" onClick={() => setSavedPopup(null)}><X size={18} /></button>
+          </div>
+          <div style={{ padding: '18px 20px', display: 'grid', gap: 14 }}>
+            <p style={{ margin: 0, fontSize: 14, color: '#0f172a', lineHeight: 1.5 }}>{savedPopup.message}</p>
+            <div className="form-actions" style={{ margin: 0 }}>
+              <button type="button" className="primary" autoFocus onClick={() => setSavedPopup(null)}>OK</button>
+            </div>
+          </div>
+        </article>
+      </div>,
+      document.body
+    )}
+
     {showPrintStaff && (
       <PrintPreview
         onClose={() => setShowPrintStaff(false)}
         doc={
-          <div className="tax-doc wage-report-doc" style={{ border: '1.5px solid #1e3a8a', borderRadius: 8, padding: '16px 18px', background: '#fff' }}>
+          <div className="tax-doc wage-report-doc staff-directory-slip" style={{ border: '1.5px solid #1e3a8a', borderRadius: 8, padding: '16px 18px', background: '#fff' }}>
+            <style>{`.staff-directory-slip .company-print-header h1, .staff-directory-slip .company-print-header h2 { font-size: 16px !important; }`}</style>
             <CompanyPrintHeader company={{ ...company, name: multiUnit && unitFilter !== 'All' && unitFilter !== '__unassigned__' ? unitFilter : (company.name || 'Garment Unit') }} />
             <h1 style={{ background: '#dbeafe', color: '#1e3a8a', textAlign: 'center', fontSize: 13, fontWeight: 800, letterSpacing: '0.8px', padding: '7px 12px', margin: '10px 0', border: '1px solid #bfdbfe', borderRadius: 4, textTransform: 'uppercase' }}>STAFF DIRECTORY</h1>
             <div className="wage-report-meta" style={{ display: 'flex', flexWrap: 'wrap', gap: 18, padding: '6px 10px', marginBottom: 10, background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 4, fontSize: 12, color: '#334155' }}>
@@ -602,15 +694,12 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
                   <th style={{ background: '#1e3a8a', color: '#fff', fontWeight: 700, fontSize: 10.5, padding: '8px 8px', border: '1px solid #1e3a8a', textAlign: 'left', whiteSpace: 'nowrap' }}>SALARY TYPE</th>
                   <th style={{ background: '#1e3a8a', color: '#fff', fontWeight: 700, fontSize: 10.5, padding: '8px 8px', border: '1px solid #1e3a8a', textAlign: 'right', whiteSpace: 'nowrap' }}>RATE / SALARY</th>
                   {multiUnit && <th style={{ background: '#1e3a8a', color: '#fff', fontWeight: 700, fontSize: 10.5, padding: '8px 8px', border: '1px solid #1e3a8a', textAlign: 'left', whiteSpace: 'nowrap' }}>UNIT</th>}
-                  <th style={{ background: '#1e3a8a', color: '#fff', fontWeight: 700, fontSize: 10.5, padding: '8px 8px', border: '1px solid #1e3a8a', textAlign: 'center', whiteSpace: 'nowrap' }}>JOINED</th>
                 </tr>
               </thead>
               <tbody>
                 {sortedEmployees.map((emp, idx) => {
                   const st = emp.salaryType || 'Piece Rate';
                   const rateLabel = st === 'Fixed Monthly' ? `${money(emp.monthlySalary || 0)} / mo` : st === 'Daily Wage' ? `${money(emp.dailyRate || 0)} / day` : 'Work Entries';
-                  const parts = (emp.joiningDate || '').split('-');
-                  const formattedDate = parts.length === 3 ? `${parts[2]}-${parts[1]}-${parts[0]}` : (emp.joiningDate || '-');
                   return (
                     <tr key={emp.id} style={{ background: idx % 2 === 1 ? '#f8fafc' : '#fff' }}>
                       <td style={{ padding: '7px 6px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>{idx + 1}</td>
@@ -623,13 +712,12 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
                       <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', whiteSpace: 'nowrap' }}>{st}</td>
                       <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{rateLabel}</td>
                       {multiUnit && <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', whiteSpace: 'nowrap' }}>{emp.unit || 'Unassigned'}</td>}
-                      <td style={{ padding: '7px 8px', border: '1px solid #cbd5e1', textAlign: 'center', whiteSpace: 'nowrap' }}>{formattedDate}</td>
                     </tr>
                   );
                 })}
                 {!sortedEmployees.length && (
                   <tr>
-                    <td colSpan={multiUnit ? 9 : 8} style={{ padding: '12px', border: '1px solid #cbd5e1', textAlign: 'center', color: '#64748b' }}>No staff records found</td>
+                    <td colSpan={multiUnit ? 8 : 7} style={{ padding: '12px', border: '1px solid #cbd5e1', textAlign: 'center', color: '#64748b' }}>No staff records found</td>
                   </tr>
                 )}
               </tbody>

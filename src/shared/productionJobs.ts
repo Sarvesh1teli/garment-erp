@@ -69,6 +69,7 @@ export type JobMaterialMovement = {
 };
 
 export type ProductionJob = {
+  garmentUnit?: string;
   bom?: BomSnapshot;
   colour?: string;
   sourceOrderId?: string;

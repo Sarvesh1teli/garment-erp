@@ -34,7 +34,7 @@ export function Measurements({company,schools,students,setStudents}:{company:Com
   const [studentGender,setStudentGender]=useState('');
   const [studentYear,setStudentYear]=useState('');
   const [studentPage,setStudentPage]=useState(1);
-  const [studentPageSize,setStudentPageSize]=useState(5);
+  const [studentPageSize,setStudentPageSize]=useState(10);
   const [editForm,setEditForm]=useState<Student|null>(null);
   const [modalStudent,setModalStudent]=useState<{mode:'edit'|'view';index:number}|null>(null);
   const [menuPos,setMenuPos]=useState<{key:string;x:number;y:number}|null>(null);
@@ -56,7 +56,7 @@ export function Measurements({company,schools,students,setStudents}:{company:Com
   const [entryMode,setEntryMode]=useState<'quantities'|'student'>('quantities');
   const [summaryYear,setSummaryYear]=useState('');
   const [summarySizePage,setSummarySizePage]=useState(1);
-  const [summarySizePageSize,setSummarySizePageSize]=useState(5);
+  const [summarySizePageSize,setSummarySizePageSize]=useState(10);
   const [showSummaryPreview,setShowSummaryPreview]=useState(false);
   const [measurementTab,setMeasurementTab]=useState<'entry'|'students'|'totals'|'stock'|'bulk'>('entry');
   const [stockForm,setStockForm]=useState<ReadyStock>({date:new Date().toISOString().slice(0,10),school:firstSchool,className:'6',gender:'Boys',garment:'Full Pant',size:'32',count:0,remarks:''});

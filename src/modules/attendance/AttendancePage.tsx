@@ -4,6 +4,7 @@ import type { AttendanceEntry, AttendanceStatus, Employee, GarmentUnitSettings }
 import { defaultGarmentUnitSettings } from '../../shared/defaults';
 import type { CompanySettings } from '../settings/SettingsPage';
 import { PrintPreview, SalaryPrintFooter, SalaryPrintHeader, Stats, Table } from '../../shared/ui';
+import { useGarmentUnit } from '../../shared/GarmentUnitContext';
 
 type AttendancePageProps = {
   employees: Employee[];
@@ -22,7 +23,9 @@ const MONTHS = [
 
 export function AttendancePage({ employees, attendance, setAttendance, company, unitSettings = defaultGarmentUnitSettings }: AttendancePageProps) {
   const multiUnit = Boolean(unitSettings.enabled && unitSettings.units.length > 0);
-  const [unitFilter, setUnitFilter] = useState('All');
+  const { activeUnit } = useGarmentUnit();
+  const [unitFilter, setUnitFilter] = useState(() => activeUnit === '__common__' ? '__unassigned__' : (activeUnit || 'All'));
+  useEffect(() => { setUnitFilter(activeUnit === '__common__' ? '__unassigned__' : (activeUnit || 'All')); }, [activeUnit]);
   const [tab, setTab] = useState<'mark' | 'register' | 'reports'>('mark');
   const [markDate, setMarkDate] = useState(todayDate);
   const [dailyDraft, setDailyDraft] = useState<Record<string, { status: AttendanceStatus | ''; remarks: string }>>({});
@@ -36,7 +39,7 @@ export function AttendancePage({ employees, attendance, setAttendance, company, 
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>('All');
   const [dailyStaffFilter, setDailyStaffFilter] = useState<string>('All');
   const [dailyPage,setDailyPage]=useState(1);
-  const [dailyPageSize,setDailyPageSize]=useState(5);
+  const [dailyPageSize,setDailyPageSize]=useState(10);
   const [showPrintPreview, setShowPrintPreview] = useState(false);
 
   const uniqueEmployees = useMemo(() => {
@@ -396,7 +399,7 @@ export function AttendancePage({ employees, attendance, setAttendance, company, 
                 {activeEmployees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
               </select>
             </label>
-            {multiUnit && (
+            {multiUnit && !activeUnit && (
               <label>
                 Garment Unit
                 <select value={unitFilter} onChange={e => { setUnitFilter(e.target.value); setDailyStaffFilter('All'); setSelectedEmployeeId('All'); setDailyPage(1); }}>

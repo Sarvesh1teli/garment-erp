@@ -35,6 +35,7 @@ function Support() {
 export function DesktopGate({ children }: { children: ReactNode }) {
   const isDesktopRuntime = typeof window !== 'undefined' && Boolean(window.threadflow);
   const [bootstrap, setBootstrap] = useState<BootstrapInfo | null>(null);
+  const [showRenewal, setShowRenewal] = useState(false);
   
   // For desktop app: do not persist session across app restarts in localStorage.
   // Whenever the user closes the app, it must prompt for login on restart.
@@ -81,6 +82,7 @@ export function DesktopGate({ children }: { children: ReactNode }) {
       await activateSubscription(activation);
       setActivation({...activation,softwarePassword:'',licenseKey:''});
       setBootstrap(await getBootstrap());
+      setShowRenewal(false);
       setLogin({ email: 'admin', password: '' });
       setMessage('Subscription saved. Login with admin / 1234.');
     } catch (error) {
@@ -125,7 +127,15 @@ export function DesktopGate({ children }: { children: ReactNode }) {
       } else {
         localStorage.setItem('garment_session', sessionData);
       }
-    } catch (error) { setMessage(error instanceof Error ? error.message : 'Login failed'); }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Login failed';
+      if (msg.includes('SUBSCRIPTION_EXPIRED') || (msg.toLowerCase().includes('subscription') && msg.toLowerCase().includes('expired'))) {
+        setShowRenewal(true);
+        setMessage('Subscription expired. Please renew below to continue.');
+      } else {
+        setMessage(msg);
+      }
+    }
     finally { setBusy(false); }
   };
 
@@ -142,17 +152,17 @@ export function DesktopGate({ children }: { children: ReactNode }) {
   // License activation belongs to the offline Electron desktop build only.
   // Hosted browser/PWA customers must first register or sign in to an
   // approved PostgreSQL tenant; they do not have a tenant before login.
-  const needsActivation = isDesktopRuntime && (!subscription || (subscription.accessStatus ?? subscription.status) !== 'Active');
+  const needsActivation = showRenewal || (isDesktopRuntime && (!subscription || (subscription.accessStatus ?? subscription.status) !== 'Active'));
 
   if (needsActivation) {
-    const renewal = Boolean(subscription);
+    const renewal = Boolean(subscription) || showRenewal;
     return (
       <div className="startup-screen simple-auth">
         <div className="startup-card simple-card">
           <DesktopUpdates />
           <Brand />
-          <div className="simple-title"><h2>{renewal ? 'Subscription Renewal' : 'First Installation'}</h2><p>{renewal ? `Subscription is ${subscription?.status}. Renew it to continue.` : 'Activate the desktop application.'}</p></div>
-          {renewal && <div className="simple-period">Current period: <strong>{displayDate(subscription!.fromDate)}</strong> to <strong>{displayDate(subscription!.toDate)}</strong></div>}
+          <div className="simple-title"><h2>{renewal ? 'Subscription Renewal' : 'First Installation'}</h2><p>{renewal ? `Subscription is ${subscription?.status || 'Expired'}. Renew it to continue.` : 'Activate the desktop application.'}</p></div>
+          {subscription && <div className="simple-period">Current period: <strong>{displayDate(subscription.fromDate)}</strong> to <strong>{displayDate(subscription.toDate)}</strong></div>}
           <div className="simple-form two-column">
             <label>From Date<input type="date" value={activation.fromDate} max={activation.toDate} onChange={e => setActivation({...activation, fromDate:e.target.value})}/></label>
             <label>To Date<input type="date" value={activation.toDate} min={activation.fromDate} onChange={e => setActivation({...activation, toDate:e.target.value})}/></label>
@@ -164,6 +174,7 @@ export function DesktopGate({ children }: { children: ReactNode }) {
           {!renewal && <div className="simple-admin">Default login: <strong>admin</strong> &nbsp; Password: <strong>1234</strong></div>}
           {message && <p className="startup-error">{message}</p>}
           <button className="simple-primary" disabled={busy} onClick={activate}><KeyRound size={16}/>{busy ? 'Saving...' : renewal ? 'Renew Subscription' : 'Activate'}</button>
+          {showRenewal && <button type="button" className="outline" style={{ width: '100%', marginTop: 8 }} onClick={() => { setShowRenewal(false); setMessage(''); }}>Back to Login</button>}
           <AdminRegistration />
           <Support />
         </div>

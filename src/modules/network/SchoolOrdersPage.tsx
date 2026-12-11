@@ -43,7 +43,7 @@ export function SchoolOrdersPage({schools,businessName}:{schools:LocalSchool[];b
   const [links, setLinks] = useState<Link[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [orderPage,setOrderPage]=useState(1);
-  const [orderPageSize,setOrderPageSize]=useState(5);
+  const [orderPageSize,setOrderPageSize]=useState(10);
   const [tab, setTab] = useState<"orders" | "connections" | "connection-history" | "connection-id">("orders");
   const [status, setStatus] = useState("ALL");
   const [search, setSearch] = useState("");

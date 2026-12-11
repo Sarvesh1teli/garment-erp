@@ -575,6 +575,7 @@ function startLocalApi({ dataDirectory, port = DEFAULT_PORT }) {
     salary_type: "TEXT NOT NULL DEFAULT 'Piece Rate'",
     monthly_salary: "REAL NOT NULL DEFAULT 0",
     daily_rate: "REAL NOT NULL DEFAULT 0",
+    unit: "TEXT NOT NULL DEFAULT ''",
   })) ensureColumn('employees', column, definition);
   for (const [column, definition] of Object.entries({
     worked_days: "REAL NOT NULL DEFAULT 0",
@@ -583,7 +584,15 @@ function startLocalApi({ dataDirectory, port = DEFAULT_PORT }) {
     leave_deduction_mode: "TEXT NOT NULL DEFAULT 'None'",
     leave_deduction_amount: "REAL NOT NULL DEFAULT 0",
     round_off_adjustment: "REAL NOT NULL DEFAULT 0",
+    unit: "TEXT NOT NULL DEFAULT ''",
   })) ensureColumn('salary_payments', column, definition);
+  ensureColumn('stock_receipts', 'garment_unit', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('stock_issues', 'garment_unit', "TEXT NOT NULL DEFAULT ''");
+  for (const [column, definition] of Object.entries({
+    garment_unit: "TEXT NOT NULL DEFAULT ''",
+    bill_file: "TEXT NOT NULL DEFAULT ''",
+    bill_file_name: "TEXT NOT NULL DEFAULT ''",
+  })) ensureColumn('expenses', column, definition);
 
   const domainTablesForTenant = [
     'customers', 'schools', 'students', 'employees', 'work_types',
@@ -1574,11 +1583,11 @@ function startLocalApi({ dataDirectory, port = DEFAULT_PORT }) {
     },
     employees: {
       legacyKey: 'garment-employees',
-      select: database.prepare('SELECT id, name, mobile, address, joining_date, employee_type, status, salary_type, monthly_salary, daily_rate FROM employees WHERE tenant_id = ? ORDER BY rowid'),
+      select: database.prepare('SELECT id, name, mobile, address, joining_date, employee_type, status, salary_type, monthly_salary, daily_rate, unit FROM employees WHERE tenant_id = ? ORDER BY rowid'),
       clear: database.prepare('DELETE FROM employees WHERE tenant_id = ?'),
-      insert: database.prepare('INSERT INTO employees (tenant_id, id, name, mobile, address, joining_date, employee_type, status, salary_type, monthly_salary, daily_rate) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
-      fromRows: (rows, tid) => rows.map(row => ({ id: unscopeId(row.id, tid), name: row.name, mobile: row.mobile, address: row.address, joiningDate: row.joining_date, type: row.employee_type, status: row.status, salaryType: row.salary_type || 'Piece Rate', monthlySalary: Number(row.monthly_salary) || 0, dailyRate: Number(row.daily_rate) || 0 })),
-      insertRow: (row, tid) => [tid, scopedId(row.id, tid), row.name, row.mobile || '', row.address || '', row.joiningDate || '', row.type || 'Staff', row.status || 'Active', row.salaryType || 'Piece Rate', Number(row.monthlySalary) || 0, Number(row.dailyRate) || 0],
+      insert: database.prepare('INSERT INTO employees (tenant_id, id, name, mobile, address, joining_date, employee_type, status, salary_type, monthly_salary, daily_rate, unit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
+      fromRows: (rows, tid) => rows.map(row => ({ id: unscopeId(row.id, tid), name: row.name, mobile: row.mobile, address: row.address, joiningDate: row.joining_date, type: row.employee_type, status: row.status, salaryType: row.salary_type || 'Piece Rate', monthlySalary: Number(row.monthly_salary) || 0, dailyRate: Number(row.daily_rate) || 0, ...(row.unit ? { unit: row.unit } : {}) })),
+      insertRow: (row, tid) => [tid, scopedId(row.id, tid), row.name, row.mobile || '', row.address || '', row.joiningDate || '', row.type || 'Staff', row.status || 'Active', row.salaryType || 'Piece Rate', Number(row.monthlySalary) || 0, Number(row.dailyRate) || 0, row.unit || ''],
     },
     'work-types': {
       legacyKey: 'garment-work-types',
@@ -1614,11 +1623,11 @@ function startLocalApi({ dataDirectory, port = DEFAULT_PORT }) {
     },
     'salary-payments': {
       legacyKey: 'garment-salary-history',
-      select: database.prepare('SELECT id, paid_date, employee_id, period_from, period_to, recover, payment_mode, remarks, gross, opening_advance, advance_during, pending_advance, round_off_adjustment, net_payable, closing_advance, pieces, worked_days, salary_type, leave_days, leave_deduction_mode, leave_deduction_amount FROM salary_payments WHERE tenant_id = ? ORDER BY rowid'),
+      select: database.prepare('SELECT id, paid_date, employee_id, period_from, period_to, recover, payment_mode, remarks, gross, opening_advance, advance_during, pending_advance, round_off_adjustment, net_payable, closing_advance, pieces, worked_days, salary_type, leave_days, leave_deduction_mode, leave_deduction_amount, unit FROM salary_payments WHERE tenant_id = ? ORDER BY rowid'),
       clear: database.prepare('DELETE FROM salary_payments WHERE tenant_id = ?'),
-      insert: database.prepare('INSERT INTO salary_payments (tenant_id, id, paid_date, employee_id, period_from, period_to, recover, payment_mode, remarks, gross, opening_advance, advance_during, pending_advance, round_off_adjustment, net_payable, closing_advance, pieces, worked_days, salary_type, leave_days, leave_deduction_mode, leave_deduction_amount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
-      fromRows: (rows, tid) => rows.map(row => ({ id: unscopeId(row.id, tid), paidDate: row.paid_date, employeeId: row.employee_id, from: row.period_from, to: row.period_to, recover: Number(row.recover), mode: row.payment_mode, remarks: row.remarks, gross: Number(row.gross), openingAdvance: Number(row.opening_advance), advanceDuring: Number(row.advance_during), pendingAdvance: Number(row.pending_advance), roundOffAdjustment: Number(row.round_off_adjustment) || 0, netPayable: Number(row.net_payable), closingAdvance: Number(row.closing_advance), pieces: Number(row.pieces), workedDays: Number(row.worked_days) || 0, salaryType: row.salary_type || 'Piece Rate', leaveDays: Number(row.leave_days) || 0, leaveDeductionMode: row.leave_deduction_mode || 'None', leaveDeductionAmount: Number(row.leave_deduction_amount) || 0 })),
-      insertRow: (row, tid) => [tid, scopedId(row.id, tid), row.paidDate, row.employeeId, row.from, row.to, Number(row.recover) || 0, row.mode, row.remarks || '', Number(row.gross) || 0, Number(row.openingAdvance) || 0, Number(row.advanceDuring) || 0, Number(row.pendingAdvance) || 0, Number(row.roundOffAdjustment) || 0, Number(row.netPayable) || 0, Number(row.closingAdvance) || 0, Number(row.pieces) || 0, Number(row.workedDays) || 0, row.salaryType || 'Piece Rate', Number(row.leaveDays) || 0, row.leaveDeductionMode || 'None', Number(row.leaveDeductionAmount) || 0],
+      insert: database.prepare('INSERT INTO salary_payments (tenant_id, id, paid_date, employee_id, period_from, period_to, recover, payment_mode, remarks, gross, opening_advance, advance_during, pending_advance, round_off_adjustment, net_payable, closing_advance, pieces, worked_days, salary_type, leave_days, leave_deduction_mode, leave_deduction_amount, unit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
+      fromRows: (rows, tid) => rows.map(row => ({ id: unscopeId(row.id, tid), paidDate: row.paid_date, employeeId: row.employee_id, from: row.period_from, to: row.period_to, recover: Number(row.recover), mode: row.payment_mode, remarks: row.remarks, gross: Number(row.gross), openingAdvance: Number(row.opening_advance), advanceDuring: Number(row.advance_during), pendingAdvance: Number(row.pending_advance), roundOffAdjustment: Number(row.round_off_adjustment) || 0, netPayable: Number(row.net_payable), closingAdvance: Number(row.closing_advance), pieces: Number(row.pieces), workedDays: Number(row.worked_days) || 0, salaryType: row.salary_type || 'Piece Rate', leaveDays: Number(row.leave_days) || 0, leaveDeductionMode: row.leave_deduction_mode || 'None', leaveDeductionAmount: Number(row.leave_deduction_amount) || 0, ...(row.unit ? { unit: row.unit } : {}) })),
+      insertRow: (row, tid) => [tid, scopedId(row.id, tid), row.paidDate, row.employeeId, row.from, row.to, Number(row.recover) || 0, row.mode, row.remarks || '', Number(row.gross) || 0, Number(row.openingAdvance) || 0, Number(row.advanceDuring) || 0, Number(row.pendingAdvance) || 0, Number(row.roundOffAdjustment) || 0, Number(row.netPayable) || 0, Number(row.closingAdvance) || 0, Number(row.pieces) || 0, Number(row.workedDays) || 0, row.salaryType || 'Piece Rate', Number(row.leaveDays) || 0, row.leaveDeductionMode || 'None', Number(row.leaveDeductionAmount) || 0, row.unit || ''],
     },
     'inventory-items': {
       legacyKey: 'garment-inventory-items',
@@ -1630,19 +1639,19 @@ function startLocalApi({ dataDirectory, port = DEFAULT_PORT }) {
     },
     'stock-receipts': {
       legacyKey: 'garment-stock-in',
-      select: database.prepare('SELECT id, receipt_date, item_name, subcategory, quantity, vendor, remarks FROM stock_receipts WHERE tenant_id = ? ORDER BY rowid'),
+      select: database.prepare('SELECT id, receipt_date, item_name, subcategory, quantity, vendor, remarks, garment_unit FROM stock_receipts WHERE tenant_id = ? ORDER BY rowid'),
       clear: database.prepare('DELETE FROM stock_receipts WHERE tenant_id = ?'),
-      insert: database.prepare('INSERT INTO stock_receipts (tenant_id, id, receipt_date, item_name, subcategory, quantity, vendor, remarks) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'),
-      fromRows: (rows, tid) => rows.map(row => [unscopeId(row.id, tid), row.receipt_date, row.item_name, row.subcategory, String(Number(row.quantity)), row.vendor, row.remarks]),
-      insertRow: (row, tid) => row.length === 6 ? [tid, scopedId(row[0], tid), row[1], row[2], '-', numericValue(row[3]), row[4], row[5]] : [tid, scopedId(row[0], tid), row[1], row[2], row[3] || '-', numericValue(row[4]), row[5], row[6]],
+      insert: database.prepare('INSERT INTO stock_receipts (tenant_id, id, receipt_date, item_name, subcategory, quantity, vendor, remarks, garment_unit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'),
+      fromRows: (rows, tid) => rows.map(row => row.garment_unit ? [unscopeId(row.id, tid), row.receipt_date, row.item_name, row.subcategory, String(Number(row.quantity)), row.vendor, row.remarks, row.garment_unit] : [unscopeId(row.id, tid), row.receipt_date, row.item_name, row.subcategory, String(Number(row.quantity)), row.vendor, row.remarks]),
+      insertRow: (row, tid) => row.length === 6 ? [tid, scopedId(row[0], tid), row[1], row[2], '-', numericValue(row[3]), row[4], row[5], ''] : [tid, scopedId(row[0], tid), row[1], row[2], row[3] || '-', numericValue(row[4]), row[5], row[6], row[7] || ''],
     },
     'stock-issues': {
       legacyKey: 'garment-stock-out',
-      select: database.prepare('SELECT id, issue_date, item_name, subcategory, quantity, purpose, department FROM stock_issues WHERE tenant_id = ? ORDER BY rowid'),
+      select: database.prepare('SELECT id, issue_date, item_name, subcategory, quantity, purpose, department, garment_unit FROM stock_issues WHERE tenant_id = ? ORDER BY rowid'),
       clear: database.prepare('DELETE FROM stock_issues WHERE tenant_id = ?'),
-      insert: database.prepare('INSERT INTO stock_issues (tenant_id, id, issue_date, item_name, subcategory, quantity, purpose, department) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'),
-      fromRows: (rows, tid) => rows.map(row => [unscopeId(row.id, tid), row.issue_date, row.item_name, row.subcategory, String(Number(row.quantity)), row.purpose, row.department]),
-      insertRow: (row, tid) => row.length === 6 ? [tid, scopedId(row[0], tid), row[1], row[2], '-', numericValue(row[3]), row[4], row[5]] : [tid, scopedId(row[0], tid), row[1], row[2], row[3] || '-', numericValue(row[4]), row[5], row[6]],
+      insert: database.prepare('INSERT INTO stock_issues (tenant_id, id, issue_date, item_name, subcategory, quantity, purpose, department, garment_unit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'),
+      fromRows: (rows, tid) => rows.map(row => row.garment_unit ? [unscopeId(row.id, tid), row.issue_date, row.item_name, row.subcategory, String(Number(row.quantity)), row.purpose, row.department, row.garment_unit] : [unscopeId(row.id, tid), row.issue_date, row.item_name, row.subcategory, String(Number(row.quantity)), row.purpose, row.department]),
+      insertRow: (row, tid) => row.length === 6 ? [tid, scopedId(row[0], tid), row[1], row[2], '-', numericValue(row[3]), row[4], row[5], ''] : [tid, scopedId(row[0], tid), row[1], row[2], row[3] || '-', numericValue(row[4]), row[5], row[6], row[7] || ''],
     },
     'expense-vendors': {
       legacyKey: 'garment-expense-vendors',
@@ -1662,11 +1671,11 @@ function startLocalApi({ dataDirectory, port = DEFAULT_PORT }) {
     },
     expenses: {
       legacyKey: 'garment-expenses',
-      select: database.prepare('SELECT id, payee, financial_year, category, description, expense_date, amount, payment_mode, bill_reference FROM expenses WHERE tenant_id = ? ORDER BY rowid'),
+      select: database.prepare('SELECT id, payee, financial_year, category, description, expense_date, amount, payment_mode, bill_reference, garment_unit, bill_file, bill_file_name FROM expenses WHERE tenant_id = ? ORDER BY rowid'),
       clear: database.prepare('DELETE FROM expenses WHERE tenant_id = ?'),
-      insert: database.prepare('INSERT INTO expenses (tenant_id, id, payee, financial_year, category, description, expense_date, amount, payment_mode, bill_reference) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
-      fromRows: (rows, tid) => rows.map(row => [unscopeId(row.id, tid), row.payee, row.financial_year, row.category, row.description, row.expense_date, moneyValue(row.amount), row.payment_mode, row.bill_reference]),
-      insertRow: (row, tid) => [tid, scopedId(row[0], tid), row[1], row[2], row[3], row[4] || '-', row[5], numericValue(row[6]), row[7], row[8] || '-'],
+      insert: database.prepare('INSERT INTO expenses (tenant_id, id, payee, financial_year, category, description, expense_date, amount, payment_mode, bill_reference, garment_unit, bill_file, bill_file_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
+      fromRows: (rows, tid) => rows.map(row => row.bill_file ? [unscopeId(row.id, tid), row.payee, row.financial_year, row.category, row.description, row.expense_date, moneyValue(row.amount), row.payment_mode, row.bill_reference, '', row.garment_unit || '', row.bill_file, row.bill_file_name || ''] : row.garment_unit ? [unscopeId(row.id, tid), row.payee, row.financial_year, row.category, row.description, row.expense_date, moneyValue(row.amount), row.payment_mode, row.bill_reference, '', row.garment_unit] : [unscopeId(row.id, tid), row.payee, row.financial_year, row.category, row.description, row.expense_date, moneyValue(row.amount), row.payment_mode, row.bill_reference]),
+      insertRow: (row, tid) => [tid, scopedId(row[0], tid), row[1], row[2], row[3], row[4] || '-', row[5], numericValue(row[6]), row[7], row[8] || '-', row[10] || '', row[11] || '', row[12] || ''],
     },
     'school-collections': {
       legacyKey: 'garment-school-collections',

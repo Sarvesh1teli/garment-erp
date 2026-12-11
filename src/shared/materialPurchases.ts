@@ -14,7 +14,7 @@ export function purchaseExpenseNumbers(purchases:MaterialPurchase[]){
   }
   return numbers;
 }
-export type MaterialPurchase={id:string;number:string;date:string;item:string;subcategory:string;unit:string;quantity:number;packUnit?:string;packQuantity?:number;packRate?:number;vendorId:string;vendor:string;rate:number;total:number;bill:string;billFile?:string;billFileName?:string;remarks:string;payments:PurchasePayment[];rateChanges?:{at:string;before:number;after:number;reason:string}[]};
+export type MaterialPurchase={id:string;number:string;date:string;item:string;subcategory:string;unit:string;quantity:number;packUnit?:string;packQuantity?:number;packRate?:number;vendorId:string;vendor:string;rate:number;total:number;bill:string;billFile?:string;billFileName?:string;remarks:string;garmentUnit?:string;payments:PurchasePayment[];rateChanges?:{at:string;before:number;after:number;reason:string}[]};
 export function correctPurchaseRate(purchase:MaterialPurchase,rate:number,reason:string){
   if(!Number.isFinite(rate)||rate<=0||Math.abs(rate*100-Math.round(rate*100))>0.000001)throw Error('Enter a positive rate with up to two decimals.');
   if(!reason.trim())throw Error('Enter a reason for this rate correction.');
@@ -71,5 +71,5 @@ export function purchaseItems(items:MaterialRow[],purchases:MaterialPurchase[],d
     return (row.length>5&&row[5]&&row[6]?[row[0],row[1],row[2],row[3],nextQty,row[5],row[6]]:[row[0],row[1],row[2],row[3],nextQty]) as MaterialRow;
   });
 }
-export const purchaseReceipts=(purchases:MaterialPurchase[])=>purchases.map(row=>[`PIN-${row.number}`,row.date,row.item,row.subcategory,String(row.quantity),row.vendor,[row.number,row.bill,row.remarks].filter(Boolean).join(' · ')]);
-export const purchaseExpenses=(purchases:MaterialPurchase[])=>{const numbers=purchaseExpenseNumbers(purchases);return purchases.flatMap(row=>row.payments.filter(payment=>!payment.expenseId).map(payment=>[`PEXP-${payment.id}`,row.vendor,currentFinancialYear(new Date(payment.date)),'Material Purchase',`${row.number} · ${row.item} / ${row.subcategory}`,payment.date,String(payment.amount),payment.mode,row.bill||row.number,numbers.get(payment.id)!]));};
+export const purchaseReceipts=(purchases:MaterialPurchase[])=>purchases.map(row=>row.garmentUnit?[`PIN-${row.number}`,row.date,row.item,row.subcategory,String(row.quantity),row.vendor,[row.number,row.bill,row.remarks].filter(Boolean).join(' · '),row.garmentUnit]:[`PIN-${row.number}`,row.date,row.item,row.subcategory,String(row.quantity),row.vendor,[row.number,row.bill,row.remarks].filter(Boolean).join(' · ')]);
+export const purchaseExpenses=(purchases:MaterialPurchase[])=>{const numbers=purchaseExpenseNumbers(purchases);return purchases.flatMap(row=>row.payments.filter(payment=>!payment.expenseId).map(payment=>row.garmentUnit?[`PEXP-${payment.id}`,row.vendor,currentFinancialYear(new Date(payment.date)),'Material Purchase',`${row.number} · ${row.item} / ${row.subcategory}`,payment.date,String(payment.amount),payment.mode,row.bill||row.number,numbers.get(payment.id)!,row.garmentUnit]:[`PEXP-${payment.id}`,row.vendor,currentFinancialYear(new Date(payment.date)),'Material Purchase',`${row.number} · ${row.item} / ${row.subcategory}`,payment.date,String(payment.amount),payment.mode,row.bill||row.number,numbers.get(payment.id)!]));};

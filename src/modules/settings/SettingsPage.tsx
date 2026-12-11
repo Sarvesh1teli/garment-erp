@@ -8,6 +8,7 @@ import { activateSubscription, connectGoogleDrive, createBackup, disconnectGoogl
 import { SaaSOnboardingModal } from '../saas/SaaSOnboardingModal';
 import { useStoredState } from '../../shared/utils';
 import { defaultGarmentUnitSettings } from '../../shared/defaults';
+import { getStoredGeminiApiKey, setStoredGeminiApiKey } from '../../shared/voiceWorkEntry';
 import type { GarmentUnitSettings } from '../../shared/types';
 import type { BusinessMode } from '../../shared/commerce';
 
@@ -463,6 +464,15 @@ export function SettingsPage({ company, setCompany, modules, setModules, moduleL
             <label style={{ minWidth: 0 }}>GST / GT No.<input value={companyDraft.gst} onChange={event => updateCompanyDraft(current => ({ ...current, gst: event.target.value }))} placeholder="GSTIN or local tax number" /></label>
             <label style={{ minWidth: 0 }}>Phone<input value={companyDraft.phone} onChange={event => updateCompanyDraft(current => ({ ...current, phone: event.target.value }))} placeholder="Receipt phone number" /></label>
             <label className="wide" style={{ minWidth: 0 }}>Address<textarea rows={2} style={{ minHeight: 52 }} value={companyDraft.address} onChange={event => updateCompanyDraft(current => ({ ...current, address: event.target.value }))} placeholder="Full address shown in receipt" /></label>
+            <label className="wide" style={{ minWidth: 0 }}>
+              Voice Work Entry AI Key (Optional Gemini API Key)
+              <input
+                type="password"
+                defaultValue={getStoredGeminiApiKey()}
+                onChange={event => setStoredGeminiApiKey(event.target.value)}
+                placeholder="Optional: paste Gemini API key for Hindi / Hinglish / Kannada / Kanglish voice recognition"
+              />
+            </label>
             <div style={{gridColumn:'1 / -1',marginTop:'12px',paddingTop:'16px',borderTop:'1px solid #dce8e4'}}>
               <h3 style={{fontSize:'14px',fontWeight:700,marginBottom:'4px',color:'#0b3f37'}}>Server Connection Mode & SaaS Portal</h3>
               <p style={{fontSize:'12px',color:'#5f736d',marginBottom:'10px'}}>Configure whether ThreadFlow connects to the Cloud Server (https://garment.telisoftware.com) or a Local Machine.</p>

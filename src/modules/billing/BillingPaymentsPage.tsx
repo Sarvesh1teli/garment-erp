@@ -14,9 +14,10 @@ const dropdownPosFor=(rect:DOMRect,menuHeight=180):{top?:number;bottom?:number;l
 import { AlertTriangle, ArrowLeft, Eye, MessageCircle, Pencil, Plus, Printer, ReceiptText, RotateCcw, Save, Send, Trash2, Users } from 'lucide-react';
 import type { CompanySettings } from '../settings/SettingsPage';
 import type { Invoice, InvoiceItem, InvoicePayment, School, StockSale, Student } from '../../shared/types';
-import { CompanyPrintHeader, GarmentPrintHeader, PrintPreview, Stats, Table } from '../../shared/ui';
+import { CompanyPrintHeader, GarmentPrintHeader, PrintPreview, SalaryPrintFooter, Stats, Table } from '../../shared/ui';
 import { money } from '../../shared/utils';
 import { useCommerceState } from '../../shared/CommerceContext';
+import { matchesActiveUnit, resolvedActiveUnit, useGarmentUnit } from '../../shared/GarmentUnitContext';
 import { openWhatsApp, formatInvoiceWhatsAppMessage, formatPaymentReceiptWhatsAppMessage } from '../../shared/whatsapp';
 
 type Props={businessMode?:BusinessMode;company:CompanySettings;customers:string[][];schools:School[];students:Student[]};
@@ -400,7 +401,7 @@ export function InvoiceDocument({invoice,company,garment,sales}:{invoice:Invoice
 export function PaymentDocument({payment,invoice,company,payments=[]}:{payment:InvoicePayment;invoice?:Invoice;company:CompanySettings;payments?:InvoicePayment[]}){
   const entry=invoice?paymentBalanceHistory(invoice,payments.length?payments:[payment]).find(row=>row.payment.id===payment.id):undefined;
   if(invoice){const items:InvoiceItem[]=invoice.items?.length?invoice.items:[{amount:invoice.grossAmount??invoice.taxableAmount??invoice.totalAmount,garment:invoice.product,size:'',qty:Number(invoice.qty)||1,rate:invoice.rate||((invoice.grossAmount??invoice.taxableAmount??invoice.totalAmount)/Math.max(1,Number(invoice.qty)||1)),gender:'Common'}];return <CommerceReceiptDocument company={company} payment={payment} payments={payments.length?payments:[payment]} sale={{id:payment.id,invoice,status:'dispatched',lines:items.map(item=>({stockKey:'',owner:'general',party:invoice.customer,gender:item.gender||'Common',garment:item.garment,size:item.size,colour:item.colour,productId:item.productId,productName:item.productName,brand:item.brand,quantity:item.qty,rate:item.rate}))}}/>;}
-  return <div className="tax-doc receipt-doc"><CompanyPrintHeader company={company}/><h1>INVOICE PAYMENT RECEIPT</h1><div className="doc-meta"><div><b>Receipt</b><span>{paymentReceiptNumber(payment)}</span></div><div><b>Date</b><span>{displayDate(payment.date)}</span></div><div><b>Invoice</b><span>{payment.invoiceNo}</span></div><div><b>Mode</b><span>{payment.mode}</span></div><div><b>Paid this time</b><span>{money(payment.amount)}</span></div></div><div className="doc-parties single"><div><h3>Customer details</h3><p><b>Customer:</b> {payment.customer}</p><p><b>Reference:</b> {payment.reference||'-'}</p><p><b>Remarks:</b> {payment.remarks||'-'}</p><p><b>Billed amount:</b> —</p><p><b>Previously paid:</b> {entry?money(entry.paidBefore):'-'}</p><p><b>Discount this time:</b> {money(payment.discount||0)}</p><p><b>Balance after this payment:</b> {entry?money(entry.balanceAfter):'-'}</p></div></div><div className="doc-footer"><div><b>Received with thanks</b><p>{money(payment.amount)}</p></div><div><h3>For, {company.name}</h3><span>Authorized Signatory</span></div></div></div>;
+  return <div className="tax-doc receipt-doc" style={{border:'1.5px solid #1e3a8a',borderRadius:8,overflow:'hidden',background:'#fff',padding:0}}><div style={{padding:'10px 16px',borderBottom:'1.5px solid #1e3a8a'}}><CompanyPrintHeader company={company}/></div><h1 style={{margin:0,background:'#dbeafe',color:'#1e3a8a',textAlign:'center',fontSize:12.5,fontWeight:800,letterSpacing:'0.7px',padding:'6px 12px',borderBottom:'1px solid #93c5fd',textTransform:'uppercase'}}>INVOICE PAYMENT RECEIPT</h1><div className="doc-meta"><div><b>Receipt</b><span>{paymentReceiptNumber(payment)}</span></div><div><b>Date</b><span>{displayDate(payment.date)}</span></div><div><b>Invoice</b><span>{payment.invoiceNo}</span></div><div><b>Mode</b><span>{payment.mode}</span></div><div><b>Paid this time</b><span>{money(payment.amount)}</span></div></div><div className="doc-parties single"><div><h3>Customer details</h3><p><b>Customer:</b> {payment.customer}</p><p><b>Reference:</b> {payment.reference||'-'}</p><p><b>Remarks:</b> {payment.remarks||'-'}</p><p><b>Billed amount:</b> —</p><p><b>Previously paid:</b> {entry?money(entry.paidBefore):'-'}</p><p><b>Discount this time:</b> {money(payment.discount||0)}</p><p><b>Balance after this payment:</b> {entry?money(entry.balanceAfter):'-'}</p></div></div><div className="doc-footer"><div><b>Received with thanks</b><p>{money(payment.amount)}</p></div><div><h3>For, {company.name}</h3><span>Authorized Signatory</span></div></div><div style={{padding:'6px 14px',background:'#f8fafc'}}><SalaryPrintFooter/></div></div>;
 }
 
 export function BillingPaymentsPage({company,customers,schools,students,navParams,onNavigate,businessMode='both'}:Props & {navParams?:Record<string,unknown>|null;onNavigate?:(page:string,params?:Record<string,unknown>)=>void}){
@@ -521,8 +522,10 @@ export function BillingPaymentsPage({company,customers,schools,students,navParam
     return Array.from(set).filter(Boolean).sort();
   }, [invoices, schools, customers]);
 
+  const { multiUnit, activeUnit } = useGarmentUnit();
   const filteredInvoices = useMemo(() => {
     return invoices.filter(inv => {
+      if(!matchesActiveUnit(inv.garmentUnit, activeUnit, multiUnit)) return false;
       if(dashboardDates&&(!inv.invoiceDate||inv.invoiceDate<dashboardDates.from||inv.invoiceDate>dashboardDates.to))return false;
       if (invoiceFilterYear !== 'All') {
         const acad = getAcademicYearFromDate(inv.invoiceDate);
@@ -547,7 +550,7 @@ export function BillingPaymentsPage({company,customers,schools,students,navParam
       }
       return true;
     });
-  }, [invoices, invoiceFilterYear, invoiceFilterSchool, invoiceFilterStatus, payments, schools,dashboardDates]);
+  }, [invoices, invoiceFilterYear, invoiceFilterSchool, invoiceFilterStatus, payments, schools, dashboardDates, activeUnit, multiUnit]);
 
   const filteredPendingTotal = filteredInvoices.reduce((sum, invoice) => sum + Math.max(0, invoice.totalAmount - paidFor(invoice.invoiceNo)), 0);
   const filteredPaidTotal = filteredInvoices.reduce((sum, invoice) => sum + payments.filter(payment=>payment.invoiceNo===invoice.invoiceNo).reduce((total,payment)=>total+payment.amount,0), 0);
@@ -561,7 +564,8 @@ export function BillingPaymentsPage({company,customers,schools,students,navParam
     if(invoices.some(invoice=>invoice.invoiceNo===number&&invoice.invoiceNo!==originalInvoiceNo)){setMessage('Invoice number already exists.');return}
     const paid=originalInvoiceNo?paidFor(originalInvoiceNo):0;
     const status:Invoice['status']=paid<=0?'Pending':paid>=form.totalAmount?'Paid':'Partially Paid';
-    const saved={...form,invoiceNo:number,status};
+    const unitTag=resolvedActiveUnit(activeUnit,multiUnit);
+    const saved={...form,invoiceNo:number,status,...(unitTag?{garmentUnit:unitTag}:{})};
     setInvoices(current=>[saved,...current.filter(invoice=>invoice.invoiceNo!==originalInvoiceNo&&invoice.invoiceNo!==number)]);
     if(originalInvoiceNo&&originalInvoiceNo!==number)setPayments(current=>current.map(payment=>payment.invoiceNo===originalInvoiceNo?{...payment,invoiceNo:number,customer:saved.customer}:payment));
     setForm(emptyInvoice(customers));setOriginalInvoiceNo(null);setMessage('Invoice saved successfully.');setLastSavedInvoice(saved);setTab('invoices');
@@ -800,23 +804,30 @@ export function BillingPaymentsPage({company,customers,schools,students,navParam
   const invoiceRows=filteredInvoices.map(invoice=>{const balance=Math.max(0,invoice.totalAmount-paidFor(invoice.invoiceNo));const status=balance>0&&invoice.dueDate&&invoice.dueDate<today()?'Overdue':invoice.status;return[invoice.invoiceNo,invoice.invoiceDate,invoice.customer,invoice.product,String(invoice.qty),money(invoice.totalAmount),money(payments.filter(payment=>payment.invoiceNo===invoice.invoiceNo).reduce((sum,payment)=>sum+payment.amount,0)),money(payments.filter(payment=>payment.invoiceNo===invoice.invoiceNo&&payment.mode!=='Return credit').reduce((sum,payment)=>sum+(payment.discount||0),0)),money(balance),status]});
   const receiptBalances=useMemo(()=>{const groups=new Map<string,InvoicePayment[]>();for(const payment of payments){const list=groups.get(payment.invoiceNo)||[];list.push(payment);groups.set(payment.invoiceNo,list);}const result=new Map<string,number>();for(const invoice of invoices){for(const entry of paymentBalanceHistory(invoice,groups.get(invoice.invoiceNo)||[]))result.set(entry.payment.id,entry.balanceAfter);}return result;},[invoices,payments]);
   const historicalBalance=(payment:InvoicePayment)=>receiptBalances.get(payment.id)||0;
-  const paymentHistorySchools=Array.from(new Set(payments.map(payment=>payment.customer).filter(Boolean))).sort();
-  const filteredPaymentRows=payments.filter(payment=>{
+  const paymentMatchesUnit=(payment:InvoicePayment)=>{const inv=invoices.find(i=>i.invoiceNo===payment.invoiceNo);return matchesActiveUnit(inv?.garmentUnit,activeUnit,multiUnit);};
+  const unitPayments=payments.filter(paymentMatchesUnit);
+  const paymentHistorySchools=Array.from(new Set(unitPayments.map(payment=>payment.customer).filter(Boolean))).sort();
+  const filteredPaymentRows=unitPayments.filter(payment=>{
     if(!inFinancialYear(payment.date,invoiceFilterYear))return false;
     if(paymentHistorySchool!=='All'&&payment.customer!==paymentHistorySchool)return false;
     if(paymentHistoryFrom&&payment.date<paymentHistoryFrom)return false;
     if(paymentHistoryTo&&payment.date>paymentHistoryTo)return false;
     return true;
   }).map(payment=>[paymentReceiptNumber(payment),payment.date,payment.invoiceNo,payment.customer,money(invoices.find(invoice=>invoice.invoiceNo===payment.invoiceNo)?.totalAmount||0),money(payment.amount),money(historicalBalance(payment)),payment.discount?money(payment.discount):'-',payment.reference,money(payment.advanceAmount||0),money(cashPaymentAmount(payment))]);
-  const schoolReceipts=schoolCashReceipts(payments,schoolCollections,schools.map(school=>school.name)).filter(receipt=>inFinancialYear(receipt.date,invoiceFilterYear));
+  const schoolReceipts=schoolCashReceipts(unitPayments,schoolCollections,schools.map(school=>school.name)).filter(receipt=>{
+    if(!inFinancialYear(receipt.date,invoiceFilterYear))return false;
+    if(receipt.payment)return paymentMatchesUnit(receipt.payment);
+    const school=schools.find(s=>s.name===receipt.school);
+    return matchesActiveUnit(school?.garmentUnit,activeUnit,multiUnit);
+  });
   const schoolRows=schoolReceipts.map(receipt=>{
-    const linked=receipt.payment?[receipt.payment.invoiceNo]:payments.filter(payment=>payment.reference===receipt.number&&payment.customer===receipt.school&&payment.date===receipt.date).map(payment=>payment.invoiceNo);
-    const totals=receiptInvoiceTotals(linked,invoices,payments);
-    return [receipt.number,receipt.date,receipt.school,totals?money(totals.total):'—',money(receipt.amount),totals?money(receipt.payment?historicalBalance(receipt.payment):payments.filter(payment=>payment.reference===receipt.number&&payment.customer===receipt.school&&payment.date===receipt.date).reduce((sum,payment)=>sum+historicalBalance(payment),0)):'—',receipt.remarks];
+    const linked=receipt.payment?[receipt.payment.invoiceNo]:unitPayments.filter(payment=>payment.reference===receipt.number&&payment.customer===receipt.school&&payment.date===receipt.date).map(payment=>payment.invoiceNo);
+    const totals=receiptInvoiceTotals(linked,invoices,unitPayments);
+    return [receipt.number,receipt.date,receipt.school,totals?money(totals.total):'—',money(receipt.amount),totals?money(receipt.payment?historicalBalance(receipt.payment):unitPayments.filter(payment=>payment.reference===receipt.number&&payment.customer===receipt.school&&payment.date===receipt.date).reduce((sum,payment)=>sum+historicalBalance(payment),0)):'—',receipt.remarks];
   });
   const schoolTotal=schoolReceipts.reduce((sum,receipt)=>sum+receipt.amount,0);
-  const activeSchools=schools.filter(s=>s.status==='Active');
-  const activeCustomers=customers.filter(c=>(c[5]||'Active')==='Active');
+  const activeSchools=schools.filter(s=>s.status==='Active'&&matchesActiveUnit(s.garmentUnit,activeUnit,multiUnit));
+  const activeCustomers=customers.filter(c=>(c[5]||'Active')==='Active'&&matchesActiveUnit(c[6],activeUnit,multiUnit));
   const schoolOptions=(()=>{const list=[...activeSchools];if(schoolPayment.school&&!list.some(s=>s.name===schoolPayment.school)){const s=schools.find(x=>x.name===schoolPayment.school);if(s)list.push(s)}return list.map(school=><option key={school.id} value={school.name}>{school.name}</option>)})();
   const invoiceCustomerOptions=(()=>{const list=[...activeCustomers];if(form.customer&&!list.some(c=>c[1]===form.customer)){const c=customers.find(x=>x[1]===form.customer);if(c)list.push(c)}return list.map(c=><option key={c[0]} value={c[0]}>{c[1]}</option>)})();
   const studentCount=useMemo(()=>students.filter(student=>student.school===schoolPayment.school).length,[students,schoolPayment.school]);
@@ -897,7 +908,7 @@ export function BillingPaymentsPage({company,customers,schools,students,navParam
 
     {tab==='quick'&&commerce&&<QuickSales key={JSON.stringify(navParams?.tab==='quick'?navParams:null)+':'+newSaleRequest} onCollectPayment={collectInvoice} company={company} schools={schools} customers={customers} onBack={navParams?.fromInventory&&onNavigate?()=>onNavigate('Inventory'):navParams?.fromSchool&&onNavigate?()=>onNavigate(String(navParams.fromPage||'Production'),{openSchool:String(navParams.fromSchool)}):undefined} renderInvoice={sale=><InvoiceDocument invoice={sale.invoice} company={company}/>} year={invoiceFilterYear} yearFilter={yearFilter} prefill={stockPrefill}/>}{tab==='create'&&<article className="card measurement-form"><div className="form-title"><div><h2>{originalInvoiceNo?'Edit invoice':'Create tax invoice'}</h2><p>All invoice, GST, customer and shipping details are stored.</p></div><button className="primary" onClick={()=>setPreviewInvoice(form)}><Printer size={16}/> Preview</button></div><div className="form-grid"><label>Invoice No<input value={form.invoiceNo} onChange={e=>updateForm({invoiceNo:e.target.value})}/></label><label>Invoice Date<input type="date" value={form.invoiceDate} onChange={e=>updateForm({invoiceDate:e.target.value})}/></label><label>Due Date<input type="date" value={form.dueDate} onChange={e=>updateForm({dueDate:e.target.value})}/></label><label>State<input value={form.state} onChange={e=>updateForm({state:e.target.value})}/></label><label>Reverse Charge<select value={form.reverseCharge} onChange={e=>updateForm({reverseCharge:e.target.value})}><option>NO</option><option>YES</option></select></label><label>Customer<select value={customers.find(c=>c[1]===form.customer)?.[0]||''} onChange={e=>pickCustomer(e.target.value)}><option value="">Select customer</option>{invoiceCustomerOptions}</select></label><label>Phone<input value={form.customerPhone} onChange={e=>updateForm({customerPhone:e.target.value})}/></label><label>Customer GST<input value={form.customerGst} onChange={e=>updateForm({customerGst:e.target.value})}/></label><label className="wide">Billing Address<input value={form.customerAddress} onChange={e=>updateForm({customerAddress:e.target.value})}/></label><label>Ship To<input value={form.shipTo} onChange={e=>updateForm({shipTo:e.target.value})}/></label><label>Shipping GST<input value={form.shipGst} onChange={e=>updateForm({shipGst:e.target.value})}/></label><label className="wide">Shipping Address<input value={form.shipAddress} onChange={e=>updateForm({shipAddress:e.target.value})}/></label><label>Product<input value={form.product} onChange={e=>updateForm({product:e.target.value})}/></label><label>HSN / SAC<input value={form.hsn} onChange={e=>updateForm({hsn:e.target.value})}/></label><label>Quantity<input type="number" min="0" value={form.qty} onChange={e=>updateForm({qty:Number(e.target.value)})}/></label><label>Unit<input value={form.unit} onChange={e=>updateForm({unit:e.target.value})}/></label><label>Rate<input type="number" min="0" value={form.rate} onChange={e=>updateForm({rate:Number(e.target.value)})}/></label><label>CGST %<input type="number" min="0" value={form.cgst} onChange={e=>updateForm({cgst:Number(e.target.value)})}/></label><label>SGST %<input type="number" min="0" value={form.sgst} onChange={e=>updateForm({sgst:Number(e.target.value)})}/></label><label className="wide">Terms<input value={form.terms} onChange={e=>updateForm({terms:e.target.value})}/></label></div><Stats values={[[ 'Taxable',money(form.taxableAmount),'quantity × rate'],['CGST',money(form.taxableAmount*form.cgst/100),`${form.cgst}%`],['SGST',money(form.taxableAmount*form.sgst/100),`${form.sgst}%`],['Total',money(form.totalAmount),'invoice total' ]]}/><div className="form-actions"><button className="primary" onClick={saveInvoice}><Save size={16}/> Save invoice</button></div></article>}
     {tab==='payments'&&(()=>{
-      const unpaidInvoices = invoices.filter(inv => inv.status !== 'Paid');
+      const unpaidInvoices = invoices.filter(inv => inv.status !== 'Paid' && matchesActiveUnit(inv.garmentUnit, activeUnit, multiUnit));
       const filteredUnpaidInvoices = paymentSchool
         ? unpaidInvoices.filter(inv => inv.customer === paymentSchool)
         : unpaidInvoices;
@@ -1050,9 +1061,9 @@ export function BillingPaymentsPage({company,customers,schools,students,navParam
             <label>From Date<input type="date" value={paymentHistoryFrom} onChange={e=>setPaymentHistoryFrom(e.target.value)}/></label>
             <label>To Date<input type="date" value={paymentHistoryTo} min={paymentHistoryFrom||undefined} onChange={e=>setPaymentHistoryTo(e.target.value)}/></label>
             {(paymentHistorySchool!=='All'||paymentHistoryFrom||paymentHistoryTo)&&<button type="button" className="outline" onClick={()=>{setPaymentHistorySchool('All');setPaymentHistoryFrom('');setPaymentHistoryTo('')}}>Clear Filters</button>}
-          </div><Stats className="billing-summary" values={[["Receipts",String(filteredPaymentRows.length),"matching filters"],["Received",money(payments.filter(payment=>filteredPaymentRows.some(row=>row[0]===paymentReceiptNumber(payment)&&row[2]===payment.invoiceNo)).reduce((sum,payment)=>sum+cashPaymentAmount(payment),0)),"cash / bank received"],["Discounted",money(payments.filter(payment=>payment.mode!=='Return credit'&&filteredPaymentRows.some(row=>row[0]===paymentReceiptNumber(payment)&&row[2]===payment.invoiceNo)).reduce((sum,payment)=>sum+(payment.discount||0),0)),"settlement waivers"]]}/><Table
+          </div><Stats className="billing-summary" values={[["Receipts",String(filteredPaymentRows.length),"matching filters"],["Received",money(unitPayments.filter(payment=>filteredPaymentRows.some(row=>row[0]===paymentReceiptNumber(payment)&&row[2]===payment.invoiceNo)).reduce((sum,payment)=>sum+cashPaymentAmount(payment),0)),"cash / bank received"],["Discounted",money(unitPayments.filter(payment=>payment.mode!=='Return credit'&&filteredPaymentRows.some(row=>row[0]===paymentReceiptNumber(payment)&&row[2]===payment.invoiceNo)).reduce((sum,payment)=>sum+(payment.discount||0),0)),"settlement waivers"]]}/><Table
             paged sortable title="Invoice payment history"
-            copy={`Showing ${filteredPaymentRows.length} of ${payments.length} payment receipts`}
+            copy={`Showing ${filteredPaymentRows.length} of ${unitPayments.length} payment receipts`}
             headers={['PAYMENT', 'DATE', 'INVOICE', 'CUSTOMER', 'BILLED', 'PAID THIS TIME', 'BALANCE AFTER PAYMENT', 'DISCOUNT THIS TIME', 'REFERENCE', 'ADVANCE APPLIED', 'RECEIVED NOW']}
             rows={filteredPaymentRows}
             actions={row => {
