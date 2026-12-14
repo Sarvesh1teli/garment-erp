@@ -19,7 +19,7 @@ import { useGarmentUnit } from '../../shared/GarmentUnitContext';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { AlertTriangle, BarChart3, Calculator, CheckCircle2, ClipboardList, Clock, Eye, MessageSquare, Pencil, Plus, Printer, ReceiptText, RotateCcw, Save, Search, Settings, Tag, Trash2, Upload, WalletCards, X } from 'lucide-react';
+import { AlertTriangle, BarChart3, Calculator, CheckCircle2, ClipboardList, Clock, Download, Eye, MessageSquare, Pencil, Plus, Printer, ReceiptText, RotateCcw, Save, Search, Settings, Tag, Trash2, Upload, WalletCards, X } from 'lucide-react';
 
 import type React from 'react';
 
@@ -32,7 +32,7 @@ import { inRange, money, useStoredState, workTypeCode } from '../../shared/utils
 import { StaffWorkPaySummary } from './StaffWorkPaySummary';
 import { DailyWorkSheetPanel } from './DailyWorkSheetPanel';
 import { AttachmentPreviewModal, readAndCompressAttachment, type AttachmentData } from '../../shared/attachmentUtils';
-import { extractWorkRatesFromImage, readImageOrPdfToDataUrl } from '../../shared/workRateImageImport';
+import { exportWorkTypesToExcel, extractWorkRatesFromImage, isSpreadsheetFile, parseWorkRatesFromSpreadsheet, readImageOrPdfToDataUrl } from '../../shared/workRateImageImport';
 import { getStoredGeminiApiKey, setStoredGeminiApiKey } from '../../shared/voiceWorkEntry';
 
 
@@ -45,6 +45,8 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
   const [from,setFrom]=useState(()=>{const now=new Date();return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-01`});
 
   const [to,setTo]=useState(()=>new Date().toISOString().slice(0,10));
+
+  const [periodCustom,setPeriodCustom]=useState(false);
 
   const [employeeId,setEmployeeId]=useState('');
 
@@ -210,6 +212,10 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   const [leaveDeductionMode,setLeaveDeductionMode]=useState<LeaveDeductionMode>('None');
 
+  const [deductAbsent,setDeductAbsent]=useState(true);
+
+  const [deductLeave,setDeductLeave]=useState(true);
+
   const [manualDeduction,setManualDeduction]=useState(0);
 
   const [showSalaryPayment,setShowSalaryPayment]=useState(false);
@@ -270,11 +276,11 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
   const [garmentUnitFilter,setGarmentUnitFilter]=useState(()=>activeUnit==='__common__'?'__unassigned__':(activeUnit||'All'));
   useEffect(()=>{const mapped=activeUnit==='__common__'?'__unassigned__':(activeUnit||'All');setGarmentUnitFilter(mapped);if(employeeId){const cur=employees.find(x=>x.id===employeeId);const ok=mapped==='All'||(mapped==='__unassigned__'?!cur?.unit:cur?.unit===mapped);if(!ok)setEmployeeId('');}},[activeUnit]);
   const [workProtectedNotice,setWorkProtectedNotice]=useState<{title:string;message:string}|null>(null);
-  const [roleFilter,setRoleFilter]=useState('All');
+  const [salaryTypeFilter,setSalaryTypeFilter]=useState<'All'|'Piece Rate'|'Daily Wage'|'Fixed Monthly'>('All');
   const [otModalSalaryType,setOtModalSalaryType]=useState<'All'|'Piece Rate'|'Daily Wage'|'Fixed Monthly'>('All');
   const normalizeSalaryType=(raw?:string):'Piece Rate'|'Daily Wage'|'Fixed Monthly'=>{const s=(raw||'').toLowerCase();if(s.includes('month')||s.includes('fixed'))return 'Fixed Monthly';if(s.includes('daily')||s.includes('wage'))return 'Daily Wage';return 'Piece Rate';};
   const [employeeSearch,setEmployeeSearch]=useState('');
-  const roleFilterOptions=useMemo(()=>Array.from(new Set<string>(['Tailor','Helper','Cutting Master','Finishing / Packing','Supervisor','Accountant','Other',...employees.map(e=>(e.type||'').trim()).filter(Boolean)])),[employees]);
+  const matchesSalaryType=(empId:string)=>salaryTypeFilter==='All'||normalizeSalaryType(employees.find(e=>e.id===empId)?.salaryType)===salaryTypeFilter;
   const paidSlipForEntry=(empId:string,date:string)=>salaryHistory.find(s=>s.employeeId===empId&&s.from<=date&&date<=s.to);
   const matchesUnit=(empId:string,recordUnit?:string)=>{
     if(!multiUnit||garmentUnitFilter==='All')return true;
@@ -282,7 +288,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
     if(garmentUnitFilter==='__unassigned__')return !empUnit;
     return empUnit===garmentUnitFilter;
   };
-  const unitFilteredEmployees=useMemo(()=>multiUnit&&garmentUnitFilter!=='All'?employees.filter(e=>matchesUnit(e.id,e.unit)):employees,[employees,multiUnit,garmentUnitFilter]);
+  const unitFilteredEmployees=useMemo(()=>employees.filter(e=>matchesUnit(e.id,e.unit)&&matchesSalaryType(e.id)),[employees,multiUnit,garmentUnitFilter,salaryTypeFilter]);
 
 
 
@@ -352,7 +358,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   const activeStaff=employees.filter(e=>e.status==='Active'&&matchesUnit(e.id,e.unit));
   const filteredActiveStaff=activeStaff.filter(e=>{
-    if(roleFilter!=='All'&&(e.type||'Staff')!==roleFilter)return false;
+    if(!matchesSalaryType(e.id))return false;
     const q=employeeSearch.trim().toLowerCase();
     if(q&&!e.name.toLowerCase().includes(q)&&!e.id.toLowerCase().includes(q)&&!(e.type||'').toLowerCase().includes(q))return false;
     return true;
@@ -362,7 +368,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   useEffect(()=>{setStaffWorkCards(cards=>cards.map((c,i)=>i===0?{...c,employeeId}:c));setAdvanceForm(form=>({...form,employeeId}))},[employeeId]);
 
-  const periodWork=workEntries.filter(w=>(!employeeId||w.employeeId===employeeId)&&matchesUnit(w.employeeId)&&inRange(w.date,from,to));
+  const periodWork=workEntries.filter(w=>(!employeeId||w.employeeId===employeeId)&&matchesUnit(w.employeeId)&&matchesSalaryType(w.employeeId)&&inRange(w.date,from,to));
 
   const workRows=periodWork.map(w=>{const wt=workTypes.find(x=>x.id===w.workTypeId)||defaultWorkTypes.find(x=>x.id===w.workTypeId)!;return {...w,workType:{...wt,rate:w.rateSnapshot??wt.rate},amount:w.quantity*(w.rateSnapshot??wt.rate)}});
 
@@ -631,6 +637,10 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
   const attendancePresentDays = periodAttendance.filter(a => a.status === 'Present').length;
 
   const attendanceHalfDays = periodAttendance.filter(a => a.status === 'Half Day').length * 0.5;
+
+  const attendanceAbsentOnly = periodAttendance.filter(a => a.status === 'Absent').length + attendanceHalfDays;
+
+  const attendanceLeaveOnly = periodAttendance.filter(a => a.status === 'Leave').length;
 
   const attendanceWorkedDays = attendancePresentDays + attendanceHalfDays;
 
@@ -1368,7 +1378,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   const filteredSalaryHistory = useMemo(() => {
 
-    return salaryHistory.filter(s => (!employeeId || s.employeeId === employeeId) && matchesUnit(s.employeeId, s.unit) && typeof s.gross === 'number');
+    return salaryHistory.filter(s => (!employeeId || s.employeeId === employeeId) && matchesUnit(s.employeeId, s.unit) && matchesSalaryType(s.employeeId) && typeof s.gross === 'number');
 
   }, [salaryHistory, employeeId, multiUnit, garmentUnitFilter, employees]);
 
@@ -1457,7 +1467,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
 
 
-  const paySalary=()=>{if(payLock.current)return;payLock.current=true;window.setTimeout(()=>{payLock.current=false},800);if(totalWork<=0&&safeRecover<=0&&roundOffAdjustment<=0)return;if(salaryHistory.some(s=>s.employeeId===employeeId&&s.from===from&&s.to===to)){setConfirmRecordAgain(true);return}recordSalary()};
+  const paySalary=()=>{if(payLock.current)return;payLock.current=true;window.setTimeout(()=>{payLock.current=false},800);if(totalWork<=0&&safeRecover<=0&&roundOffAdjustment<=0)return;if(salaryHistory.some(s=>s.employeeId===employeeId&&s.from<=to&&s.to>=from)){setConfirmRecordAgain(true);return}recordSalary()};
 
   const confirmMasterDelete=async()=>{
     if(!deleteTarget)return;
@@ -1589,13 +1599,43 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
     </div>}
 
     {wageTab!=='masters'&&!(wageTab==='work'&&(workSubTab==='entry'||workSubTab==='sheet'))&&<div className="filterbar salary-filter compact-wage-filter" style={{flexDirection:'column',alignItems:'stretch',gap:10}}>
-      <div style={{display:'grid',gridTemplateColumns:multiUnit?'1.15fr 0.9fr 0.95fr 1.25fr 0.9fr 0.9fr':'0.95fr 1fr 1.35fr 0.95fr 0.95fr',gap:10,alignItems:'end',width:'100%'}}>
+      <div style={{display:'grid',gridTemplateColumns:multiUnit?(periodCustom?'1.05fr 0.8fr 0.85fr 1.1fr 0.65fr 0.7fr 0.8fr 0.8fr':'1.1fr 0.85fr 0.9fr 1.2fr 0.75fr 0.8fr'):(periodCustom?'0.85fr 0.9fr 1.15fr 0.65fr 0.7fr 0.85fr 0.85fr':'0.95fr 1fr 1.35fr 0.75fr 0.85fr'),gap:10,alignItems:'end',width:'100%'}}>
         {multiUnit&&!activeUnit&&<label style={{minWidth:0}}>Garment Unit<select value={garmentUnitFilter} onChange={e=>{const u=e.target.value;setGarmentUnitFilter(u);if(employeeId){const cur=employees.find(x=>x.id===employeeId);const ok=u==='All'||(u==='__unassigned__'?!cur?.unit:cur?.unit===u);if(!ok){setEmployeeId('');}}}}><option value="All">All Units</option>{unitSettings.units.map(u=><option key={u} value={u}>{u}</option>)}<option value="__unassigned__">Unassigned</option></select></label>}
-        <label style={{minWidth:0}}>Staff Role<select value={roleFilter} onChange={e=>{const r=e.target.value;setRoleFilter(r);if(employeeId){const cur=employees.find(x=>x.id===employeeId);if(r!=='All'&&(cur?.type||'Staff')!==r){setEmployeeId('');}}}}><option value="All">All Roles</option>{roleFilterOptions.map(role=><option key={role} value={role}>{role}</option>)}</select></label>
+        <label style={{minWidth:0}}>Salary Type<select value={salaryTypeFilter} onChange={e=>{const st=e.target.value as 'All'|'Piece Rate'|'Daily Wage'|'Fixed Monthly';setSalaryTypeFilter(st);if(employeeId){const cur=employees.find(x=>x.id===employeeId);if(st!=='All'&&normalizeSalaryType(cur?.salaryType)!==st){setEmployeeId('');}}}}><option value="All">All Salary Types</option><option value="Piece Rate">Piece Rate</option><option value="Daily Wage">Daily Wage</option><option value="Fixed Monthly">Fixed Monthly</option></select></label>
         <label style={{minWidth:0}}>Search Staff<input type="text" placeholder="Search by name..." value={employeeSearch} onChange={e=>setEmployeeSearch(e.target.value)} style={{minWidth:0}}/></label>
         <label style={{minWidth:0}}>Employee<select value={employeeId} onChange={e=>{const id=e.target.value;setEmployeeId(id);}}><option value="">All Staff / Select employee</option>{filteredActiveStaff.map(e=><option value={e.id} key={e.id}>{e.name} ({e.type||'Staff'})</option>)}</select></label>
-        <label style={{minWidth:0}}>From<input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label>
-        <label style={{minWidth:0}}>To<input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label>
+        {(()=>{
+          const todayIso=new Date().toISOString().slice(0,10);
+          const curYear=Number(todayIso.slice(0,4));
+          const years=[curYear,curYear-1,curYear-2,curYear-3];
+          const selYear=Number((from||todayIso).slice(0,4))||curYear;
+          const selMonth=(from||todayIso).slice(5,7)||todayIso.slice(5,7);
+          const applyYm=(y:number,m:string)=>{
+            const ym=`${y}-${m}`;
+            const endOfMonth=`${ym}-${String(new Date(y,Number(m),0).getDate()).padStart(2,'0')}`;
+            setFrom(`${ym}-01`);
+            setTo(ym===todayIso.slice(0,7)?todayIso:endOfMonth);
+          };
+          const months=[['01','Jan'],['02','Feb'],['03','Mar'],['04','Apr'],['05','May'],['06','Jun'],['07','Jul'],['08','Aug'],['09','Sep'],['10','Oct'],['11','Nov'],['12','Dec']];
+          return <>
+            <label style={{minWidth:0}}>Year<select value={selYear} onChange={e=>{const nextY=Number(e.target.value);const m=periodCustom?todayIso.slice(5,7):selMonth;setPeriodCustom(false);applyYm(nextY,m);}}>
+              {years.map(y=><option key={y} value={y}>{y}</option>)}
+            </select></label>
+            <label style={{minWidth:0}}>Month<select value={periodCustom?'custom':selMonth} onChange={e=>{
+              const val=e.target.value;
+              if(val==='custom'){setPeriodCustom(true);return;}
+              setPeriodCustom(false);
+              applyYm(selYear,val);
+            }}>
+              {months.map(([num,label])=><option key={num} value={num}>{label}</option>)}
+              <option value="custom">Custom</option>
+            </select></label>
+            {periodCustom&&<>
+              <label style={{minWidth:0}}>From<input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></label>
+              <label style={{minWidth:0}}>To<input type="date" value={to} onChange={e=>setTo(e.target.value)}/></label>
+            </>}
+          </>;
+        })()}
       </div>
       {((wageTab==='work'&&workSubTab==='overtime')||wageTab==='advance'||(wageTab==='salary'&&salarySubTab==='individual'))&&<div style={{display:'flex',flexWrap:'wrap',gap:10,alignItems:'flex-end',justifyContent:'flex-end',width:'100%'}}>
         {wageTab==='work'&&workSubTab==='overtime'&&<button type="button" className="primary" style={{margin:0}} onClick={()=>{setOtError(null);setOtModalRows([{key:crypto.randomUUID(),date:new Date().toISOString().slice(0,10),employeeId:employeeId||'',hours:0,hourlyRate:employeeId?defaultOtRateFor(employeeId):0,remarks:''}]);}}><Plus size={16}/> Add Overtime (OT)</button>}
@@ -1771,7 +1811,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
     })()}
 
     {wageTab==='work'&&workSubTab==='overtime'&&(()=>{
-      const filteredOt=overtimeEntries.filter(ot=>(!employeeId||ot.employeeId===employeeId)&&matchesUnit(ot.employeeId)&&inRange(ot.date,from,to));
+      const filteredOt=overtimeEntries.filter(ot=>(!employeeId||ot.employeeId===employeeId)&&matchesUnit(ot.employeeId)&&matchesSalaryType(ot.employeeId)&&inRange(ot.date,from,to));
       const totalHours=Math.round(filteredOt.reduce((s,ot)=>s+ot.hours,0)*100)/100;
       const totalAmt=Math.round(filteredOt.reduce((s,ot)=>s+ot.amount,0)*100)/100;
       const staffCount=new Set(filteredOt.map(ot=>ot.employeeId)).size;
@@ -1869,7 +1909,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
     {confirmAdvanceDelete&&createPortal(<div className="stock-modal-overlay advance-modal-overlay"><article className="card advance-entry-modal advance-delete-confirm" role="alertdialog" aria-modal="true" aria-label="Confirm advance deletion" onClick={event=>event.stopPropagation()}><h2>Delete advance?</h2><p>Delete {confirmAdvanceDelete.id} for {money(confirmAdvanceDelete.amount)}?</p><button className="outline" onClick={()=>setConfirmAdvanceDelete(null)}>Cancel</button><button className="primary" onClick={()=>{if(advanceUsed(confirmAdvanceDelete)){setAdvanceNotice('This advance is already used in a recorded salary and cannot be deleted.');}else{setAdvances(current=>current.filter(row=>row.id!==confirmAdvanceDelete.id));setAdvanceNotice('Advance deleted.');}setConfirmAdvanceDelete(null);}}>Delete</button></article></div>,document.body)}
 
     {wageTab==='advance'&&(()=>{
-      const filteredAdvs=advances.filter(entry=>(!employeeId||entry.employeeId===employeeId)&&matchesUnit(entry.employeeId)&&inRange(entry.date,from,to));
+      const filteredAdvs=advances.filter(entry=>(!employeeId||entry.employeeId===employeeId)&&matchesUnit(entry.employeeId)&&matchesSalaryType(entry.employeeId)&&inRange(entry.date,from,to));
       const recoveryMap=new Map<string,{recovered:number;pending:number;records:{slipId:string;paidDate:string;period:string;amount:number}[]}>();
       const empIds=Array.from(new Set(advances.map(a=>a.employeeId)));
       for(const empId of empIds){
@@ -2070,7 +2110,8 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
             <label>Search work type<input list="work-type-search-options" placeholder="Type or select work type" autoComplete="off" value={workTypeSearch} onChange={event=>{setWorkTypeSearch(event.target.value);setWorkTypePage(1)}}/><datalist id="work-type-search-options">{workTypes.filter(row=>!workTypeStatus||row.status===workTypeStatus).map(row=><option key={row.id} value={row.name}>{workTypeCode(row)} · {row.unit}</option>)}</datalist></label>
             <label>Status<select value={workTypeStatus} onChange={event=>{setWorkTypeStatus(event.target.value);setWorkTypePage(1)}}><option value="">All statuses</option><option>Active</option><option>Inactive</option></select></label>
             <button type="button" className="outline" onClick={()=>{setWorkTypeSearch('');setWorkTypeStatus('');setWorkTypePage(1)}}>Clear Filters</button>
-            <button type="button" className="outline" onClick={openImportWorkModal}><Upload size={16}/> Import from Image</button>
+            <button type="button" className="outline" onClick={()=>exportWorkTypesToExcel(filteredWorkTypes)}><Download size={16}/> Download</button>
+            <button type="button" className="outline" onClick={openImportWorkModal}><Upload size={16}/> Import (AI / Excel)</button>
             <button type="button" className="primary work-type-add-shortcut" onClick={()=>{setNewWorkTypes([emptyWorkType()]);setWorkTypeAddError('');setShowAddWorkType(true)}}><Plus size={18}/> Add Work Type</button>
           </div>
 
@@ -2194,10 +2235,10 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
           </div><div className="form-actions"><button type="button" className="outline" onClick={()=>setShowAddWorkType(false)}>Cancel</button><button type="submit" className="primary"><Save size={16}/> {newWorkTypes.length===1?'Save Work Type':`Save ${newWorkTypes.length} Work Types`}</button></div></form>
         </section></div>,document.body)}
         {importWorkModal&&createPortal(<div className="stock-modal-overlay bom-modal-overlay"><section className="card measurement-form bom-template-modal" style={{maxWidth:860,width:'95vw',padding:0,overflow:'hidden'}} role="dialog" aria-modal="true" aria-label="Import Work Types from Image" onClick={e=>e.stopPropagation()}>
-          <div className="form-title" style={{margin:0,padding:'16px 20px',background:'#dbeafe',borderBottom:'1px solid #93c5fd'}}><div><h3 style={{margin:0,color:'#1e3a8a'}}>Import Work Types from Image</h3><p style={{margin:'3px 0 0',color:'#1e40af'}}>Upload a rate sheet photo, extract items using Gemini 3.5 Flash Lite, review and import.</p></div><button type="button" className="bom-modal-close" aria-label="Close import modal" onClick={()=>!importWorkModal.extracting&&setImportWorkModal(null)}><X size={20}/></button></div>
+          <div className="form-title" style={{margin:0,padding:'16px 20px',background:'#dbeafe',borderBottom:'1px solid #93c5fd'}}><div><h3 style={{margin:0,color:'#1e3a8a'}}>Import Work Types (AI / Excel / CSV)</h3><p style={{margin:'3px 0 0',color:'#1e40af'}}>Upload Image, PDF, Excel (.xlsx/.xls), or CSV — review &amp; edit before saving.</p></div><button type="button" className="bom-modal-close" aria-label="Close import modal" onClick={()=>!importWorkModal.extracting&&setImportWorkModal(null)}><X size={20}/></button></div>
           <div style={{display:'grid',gap:14,padding:'16px 20px',maxHeight:'68vh',overflowY:'auto'}}>
             <div style={{display:'flex',flexWrap:'wrap',gap:12,alignItems:'flex-end'}}>
-              <label style={{flex:'1 1 240px',display:'flex',flexDirection:'column',gap:6,margin:0,fontSize:12.5,fontWeight:600,color:'#334155'}}>Rate sheet (Image or PDF)<input type="file" accept="image/*,application/pdf,.pdf" style={{width:'100%',padding:'6px 8px',border:'1px solid #cbd5e1',borderRadius:8,background:'#fff',boxSizing:'border-box'}} onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{const dataUrl=await readImageOrPdfToDataUrl(file);setImportWorkModal(m=>m?{...m,image:dataUrl,error:''}:m);}catch(err){setImportWorkModal(m=>m?{...m,error:(err as Error).message}:m);}}}/></label>
+              <label style={{flex:'1 1 240px',display:'flex',flexDirection:'column',gap:6,margin:0,fontSize:12.5,fontWeight:600,color:'#334155'}}>Rate sheet (Image, PDF, Excel, CSV)<input type="file" accept="image/*,application/pdf,.pdf,.xlsx,.xls,.csv" style={{width:'100%',padding:'6px 8px',border:'1px solid #cbd5e1',borderRadius:8,background:'#fff',boxSizing:'border-box'}} onChange={async e=>{const file=e.target.files?.[0];if(!file)return;if(isSpreadsheetFile(file)){setImportWorkModal(m=>m?{...m,extracting:true,image:'',error:''}:m);try{const extracted=await parseWorkRatesFromSpreadsheet(file);const byName=new Map(workTypes.map(w=>[w.name.trim().toLowerCase(),w]));const items=extracted.map((item,idx)=>{const match=byName.get(item.name.trim().toLowerCase())||null;return {key:`${idx}-${Date.now()}`,selected:!match||importWorkModal.duplicateAction==='update',name:item.name,rate:item.rate,unit:item.unit==='Meter'?'meter':importWorkModal.defaultUnit,existing:match};});setImportWorkModal(m=>m?{...m,extracting:false,items,error:items.length?'':'No work items with numeric rates found in this file.'}:m);}catch(err){setImportWorkModal(m=>m?{...m,extracting:false,error:(err as Error).message}:m);}return;}try{const dataUrl=await readImageOrPdfToDataUrl(file);setImportWorkModal(m=>m?{...m,image:dataUrl,error:''}:m);}catch(err){setImportWorkModal(m=>m?{...m,error:(err as Error).message}:m);}}}/></label>
               <label style={{flex:'1 1 240px',display:'flex',flexDirection:'column',gap:6,margin:0,fontSize:12.5,fontWeight:600,color:'#334155'}}>Gemini API Key (saved locally)<input type="password" placeholder="AIza..." style={{width:'100%',padding:'8px 10px',border:'1px solid #cbd5e1',borderRadius:8,background:'#fff',boxSizing:'border-box'}} value={importWorkModal.apiKeyInput} onChange={e=>{const val=e.target.value;setStoredGeminiApiKey(val);setImportWorkModal(m=>m?{...m,apiKeyInput:val}:m);}}/></label>
               <button type="button" className="primary" style={{height:38,whiteSpace:'nowrap',margin:0}} disabled={!importWorkModal.image||importWorkModal.extracting} onClick={async()=>{
                 setImportWorkModal(m=>m?{...m,extracting:true,error:''}:m);
@@ -2984,8 +3025,9 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
       <button type="button" className="outline" onClick={cancelPayModal}>Close</button>
     </div>
     <div style={{padding:'16px 20px',maxHeight:'72vh',overflowY:'auto'}}>
-      <div style={{display:'grid',gridTemplateColumns:'repeat(5,minmax(0,1fr))',gap:10,padding:'12px 14px',background:'#f8fafc',border:'1px solid #bfdbfe',borderRadius:10,marginBottom:16}}>
-        <div><small style={{display:'block',fontSize:11,color:'#64748b'}}>Gross Work Salary</small><strong style={{fontSize:14,color:'#1e3a8a'}}>{money(totalWork)}</strong></div>
+      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(120px,1fr))',gap:10,padding:'12px 14px',background:'#f8fafc',border:'1px solid #bfdbfe',borderRadius:10,marginBottom:16}}>
+        <div><small style={{display:'block',fontSize:11,color:'#64748b'}}>{salaryType==='Fixed Monthly'?'Monthly Salary':'Gross Work Salary'}</small><strong style={{fontSize:14,color:'#1e3a8a'}}>{money(grossBeforeDeduction+otAmountTotal)}</strong></div>
+        {salaryType==='Fixed Monthly'&&<div><small style={{display:'block',fontSize:11,color:'#64748b'}}>Leave / Absent Cut</small><strong style={{fontSize:14,color:leaveDeductionAmount>0?'#dc2626':'#64748b'}}>{leaveDeductionAmount>0?`-${money(leaveDeductionAmount)}`:money(0)}</strong></div>}
         <div><small style={{display:'block',fontSize:11,color:'#64748b'}}>Pending Advance</small><strong style={{fontSize:14,color:'#1e3a8a'}}>{money(pendingAdvance)}</strong></div>
         <div><small style={{display:'block',fontSize:11,color:'#64748b'}}>Advance Recovered</small><strong style={{fontSize:14,color:'#1e3a8a'}}>{money(safeRecover)}</strong></div>
         <div><small style={{display:'block',fontSize:11,color:'#64748b'}}>Round Off</small><strong style={{fontSize:14,color:'#1e3a8a'}}>{money(roundOffAdjustment)}</strong></div>
@@ -2993,8 +3035,23 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
       </div>
       <div className="form-grid">
         {salaryType==='Fixed Monthly'&&<>
-          <label>Leave / Absent Days<input type="number" min="0" value={leaveDays} onChange={e=>setLeaveDays(Number(e.target.value))}/></label>
-          <label>Leave Deduction Option<select value={leaveDeductionMode} onChange={e=>setLeaveDeductionMode(e.target.value as LeaveDeductionMode)}><option value="None">No Deduction (Full Pay)</option><option value="Auto">Automatic (Sal / 30 per day)</option><option value="Manual">Manual Deduction Entry</option></select></label>
+          <label>Leave / Absent Days<input type="number" min="0" step="0.5" value={leaveDays} onChange={e=>setLeaveDays(Math.max(0,Number(e.target.value)||0))}/></label>
+          <label>Leave Deduction Option<select value={leaveDeductionMode} onChange={e=>{const next=e.target.value as LeaveDeductionMode;setLeaveDeductionMode(next);if(next==='Auto'){setLeaveDays((deductAbsent?attendanceAbsentOnly:0)+(deductLeave?attendanceLeaveOnly:0));}}}><option value="None">No Deduction (Full Pay)</option><option value="Auto">Automatic (Sal / 30 per day)</option><option value="Manual">Manual Deduction Entry</option></select></label>
+          {leaveDeductionMode==='Auto'&&<div style={{gridColumn:'1 / -1',padding:'7px 12px',background:'#eff6ff',border:'1px solid #bfdbfe',borderRadius:8,display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:'6px 14px',fontSize:12}}>
+            <div style={{display:'flex',alignItems:'center',flexWrap:'wrap',gap:14}}>
+              <label style={{display:'inline-flex',alignItems:'center',gap:6,margin:0,cursor:'pointer',fontWeight:600,color:'#1e3a8a',fontSize:12}}>
+                <input type="checkbox" style={{width:14,height:14,margin:0,accentColor:'#1d4ed8'}} checked={deductAbsent} onChange={e=>{const c=e.target.checked;setDeductAbsent(c);setLeaveDays((c?attendanceAbsentOnly:0)+(deductLeave?attendanceLeaveOnly:0));}}/>
+                Deduct Absent ({attendanceAbsentOnly}d: <span style={{color:'#dc2626'}}>{deductAbsent&&attendanceAbsentOnly>0?`-${money(Math.round(attendanceAbsentOnly*(fixedMonthlySalary/30)))}`:money(0)}</span>)
+              </label>
+              <label style={{display:'inline-flex',alignItems:'center',gap:6,margin:0,cursor:'pointer',fontWeight:600,color:'#1e3a8a',fontSize:12}}>
+                <input type="checkbox" style={{width:14,height:14,margin:0,accentColor:'#1d4ed8'}} checked={deductLeave} onChange={e=>{const c=e.target.checked;setDeductLeave(c);setLeaveDays((deductAbsent?attendanceAbsentOnly:0)+(c?attendanceLeaveOnly:0));}}/>
+                Deduct Leave ({attendanceLeaveOnly}d: <span style={{color:'#dc2626'}}>{deductLeave&&attendanceLeaveOnly>0?`-${money(Math.round(attendanceLeaveOnly*(fixedMonthlySalary/30)))}`:money(0)}</span>)
+              </label>
+            </div>
+            <div style={{fontWeight:700,color:'#1e3a8a',whiteSpace:'nowrap'}}>
+              Total Cut ({leaveDays}d × {money(fixedMonthlySalary/30)}): <span style={{color:'#dc2626'}}>-{money(leaveDeductionAmount)}</span>
+            </div>
+          </div>}
           {leaveDeductionMode==='Manual'&&<label>Deduct Amount (Rs.)<input type="number" min="0" value={manualDeduction} onChange={e=>setManualDeduction(Number(e.target.value))}/></label>}
         </>}
         <label>Recover Advance (Rs.)<input type="number" min="0" value={recover} onChange={e=>setRecover(Number(e.target.value))}/></label>
@@ -3019,7 +3076,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
     </div>
   </section></div>,document.body)}
 
-  {confirmRecordAgain&&<div className="salary-modal-overlay" onClick={()=>setConfirmRecordAgain(false)}><div className="salary-modal" onClick={e=>e.stopPropagation()}><h3><AlertTriangle size={18}/> Salary already recorded</h3><p>A salary slip for <strong>{employee.name}</strong> already exists for <strong>{from} to {to}</strong>. Recording again will create a duplicate slip in Salary History.</p><div className="salary-modal-actions"><button className="outline" onClick={()=>setConfirmRecordAgain(false)}>Cancel</button><button className="danger-btn" onClick={()=>{setConfirmRecordAgain(false);recordSalary()}}>Record anyway</button></div></div></div>}
+  {confirmRecordAgain&&(()=>{const ov=salaryHistory.find(s=>s.employeeId===employeeId&&s.from<=to&&s.to>=from);return <div className="salary-modal-overlay" onClick={()=>setConfirmRecordAgain(false)}><div className="salary-modal" onClick={e=>e.stopPropagation()}><h3><AlertTriangle size={18}/> Overlapping Salary Recorded</h3><p>A salary slip for <strong>{employee.name}</strong> already covers <strong>{ov?`${displayDate(ov.from)} to ${displayDate(ov.to)}`:`${displayDate(from)} to ${displayDate(to)}`}</strong>, which overlaps with <strong>{displayDate(from)} to ${displayDate(to)}</strong>. Recording again may double-pay overlapping days.</p><div className="salary-modal-actions"><button className="outline" onClick={()=>setConfirmRecordAgain(false)}>Cancel</button><button className="danger-btn" onClick={()=>{setConfirmRecordAgain(false);recordSalary()}}>Record anyway</button></div></div></div>;})()}
 
   {selectedPrintReport&&<PrintPreview onClose={()=>setPrintReportIndex(null)} doc={<div className="tax-doc wage-report-doc"><CompanyPrintHeader company={company}/><h1>{selectedPrintReport.title}</h1><div className="wage-report-meta"><span><b>Employee:</b> {employeeId?employee.name:'All Staff'}</span><span><b>Period:</b> {from} to {to}</span></div><table className="doc-table"><thead><tr>{selectedPrintReport.headers.map(header=><th key={header}>{header}</th>)}</tr></thead><tbody>{selectedPrintReport.rows.map((row,index)=><tr key={index}>{row.map((value,column)=><td key={column}>{value}</td>)}</tr>)}{!selectedPrintReport.rows.length&&<tr><td colSpan={selectedPrintReport.headers.length}>No records found</td></tr>}</tbody></table><SalaryPrintFooter/></div>}/>}
 

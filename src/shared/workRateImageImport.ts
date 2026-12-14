@@ -1,3 +1,4 @@
+import * as XLSX from 'xlsx';
 import { getStoredGeminiApiKey } from './voiceWorkEntry';
 
 export type ExtractedWorkRate = {
@@ -250,4 +251,242 @@ export async function extractWorkSheetEntriesFromImage(
       };
     })
     .filter((row): row is ExtractedWorkSheetRow => row !== null);
+}
+
+export function isSpreadsheetFile(file: File): boolean {
+  return /\.(xlsx|xls|csv)$/i.test(file.name) ||
+    [
+      'text/csv',
+      'application/vnd.ms-excel',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ].includes(file.type);
+}
+
+export async function parseWorkRatesFromSpreadsheet(file: File): Promise<ExtractedWorkRate[]> {
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type: 'array' });
+  const sheet = wb.Sheets[wb.SheetNames[0]];
+  if (!sheet) return [];
+  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
+  const pick = (obj: Record<string, unknown>, keys: string[]): string => {
+    for (const [k, v] of Object.entries(obj)) {
+      const norm = k.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (keys.some(alias => norm === alias || norm.includes(alias))) {
+        const s = String(v ?? '').trim();
+        if (s) return s;
+      }
+    }
+    return '';
+  };
+  return rows
+    .map((r): ExtractedWorkRate | null => {
+      const name = pick(r, ['worktype', 'operation', 'workname', 'item', 'name']).slice(0, 120);
+      const rateRaw = pick(r, ['rate', 'price', 'amount', 'wage']).replace(/[^0-9.]/g, '');
+      const rate = Number(rateRaw);
+      if (!name || !Number.isFinite(rate) || rate < 0) return null;
+      const unitRaw = pick(r, ['unit', 'uom']).toLowerCase();
+      return {
+        name,
+        rate: Math.round(rate * 100) / 100,
+        unit: unitRaw.includes('meter') ? 'Meter' : 'Piece',
+        section: '',
+      };
+    })
+    .filter((x): x is ExtractedWorkRate => x !== null);
+}
+
+export function exportWorkTypesToExcel(
+  workTypes: Array<{ id: string; code?: string; name: string; rate: number; unit: string; status: string }>,
+) {
+  const data = workTypes.map(w => ({
+    Code: w.code || w.id,
+    'Work Type': w.name,
+    Rate: w.rate,
+    Unit: w.unit,
+    Status: w.status,
+  }));
+  const ws = XLSX.utils.json_to_sheet(data);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Work Types');
+  XLSX.writeFile(wb, 'work-types.xlsx');
+}
+
+export type ExtractedStaffItem = {
+  name: string;
+  mobile: string;
+  role: string;
+  salaryType: 'Piece Rate' | 'Daily Wage' | 'Fixed Monthly';
+  rate: number;
+  joiningDate: string;
+  bankName: string;
+  ifscCode: string;
+  accountNumber: string;
+};
+
+function normalizeSalaryTypeValue(raw: unknown): 'Piece Rate' | 'Daily Wage' | 'Fixed Monthly' {
+  const s = String(raw || '').toLowerCase();
+  if (s.includes('month') || s.includes('fixed')) return 'Fixed Monthly';
+  if (s.includes('daily') || s.includes('wage')) return 'Daily Wage';
+  return 'Piece Rate';
+}
+
+export async function extractStaffFromImage(
+  dataUrl: string,
+  explicitApiKey?: string,
+): Promise<ExtractedStaffItem[]> {
+  const apiKey = (explicitApiKey ?? getStoredGeminiApiKey()).trim();
+  if (!apiKey) {
+    throw new Error('Gemini API key is not configured. Enter your Gemini API key below.');
+  }
+  const m = /^data:(image\/[a-zA-Z0-9.+-]+|application\/pdf);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+  if (!m) throw new Error('Upload a valid PNG, JPG, or PDF file.');
+  const [, mimeType, base64Data] = m;
+
+  const prompt = [
+    'Extract all staff/employee records from this image or PDF.',
+    'Return ONLY valid JSON with this exact shape:',
+    '{"staff":[{"name":"...","mobile":"9876543210","role":"Tailor","salaryType":"Piece Rate","rate":0,"joiningDate":"2026-12-01","bankName":"","ifscCode":"","accountNumber":""}]}',
+    'Rules:',
+    '- salaryType must be one of: "Piece Rate", "Daily Wage", "Fixed Monthly".',
+    '- role should be one of: "Tailor", "Helper", "Cutting Master", "Finishing / Packing", "Supervisor", "Accountant", "Other".',
+    '- rate is daily rate (for Daily Wage) or monthly salary (for Fixed Monthly), or 0 for Piece Rate.',
+    '- Keep joiningDate in YYYY-MM-DD if present, else empty string.',
+  ].join('\n');
+
+  const model = 'gemini-3.5-flash-lite';
+  const resp = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              { text: prompt },
+              { inline_data: { mime_type: mimeType, data: base64Data } },
+            ],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.1,
+          responseMimeType: 'application/json',
+        },
+      }),
+    },
+  );
+  const body = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(body?.error?.message || `Gemini API request failed (${resp.status}).`);
+  }
+  const rawText =
+    body?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('') || '';
+  let parsed: { staff?: Array<Record<string, unknown>> };
+  try {
+    const cleaned = rawText
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/```\s*$/i, '')
+      .trim();
+    parsed = JSON.parse(cleaned);
+  } catch {
+    throw new Error('Could not parse Gemini AI response into staff records.');
+  }
+
+  const rows = Array.isArray(parsed?.staff) ? parsed.staff : [];
+  return rows
+    .map((r): ExtractedStaffItem | null => {
+      const name = String(r?.name || '').trim().slice(0, 100);
+      if (!name) return null;
+      const rateNum = Number(r?.rate || 0);
+      return {
+        name,
+        mobile: String(r?.mobile || '').replace(/\D/g, '').slice(0, 10),
+        role: String(r?.role || 'Tailor').trim() || 'Tailor',
+        salaryType: normalizeSalaryTypeValue(r?.salaryType),
+        rate: Number.isFinite(rateNum) && rateNum >= 0 ? Math.round(rateNum * 100) / 100 : 0,
+        joiningDate: String(r?.joiningDate || '').trim(),
+        bankName: String(r?.bankName || '').trim(),
+        ifscCode: String(r?.ifscCode || '').trim().toUpperCase(),
+        accountNumber: String(r?.accountNumber || '').trim(),
+      };
+    })
+    .filter((x): x is ExtractedStaffItem => x !== null);
+}
+
+export async function parseStaffFromSpreadsheet(file: File): Promise<ExtractedStaffItem[]> {
+  const buf = await file.arrayBuffer();
+  const wb = XLSX.read(buf, { type: 'array' });
+  const sheet = wb.Sheets[wb.SheetNames[0]];
+  if (!sheet) return [];
+  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
+  const pick = (obj: Record<string, unknown>, keys: string[]): string => {
+    for (const [k, v] of Object.entries(obj)) {
+      const norm = k.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (keys.some(alias => norm === alias || norm.includes(alias))) {
+        const s = String(v ?? '').trim();
+        if (s) return s;
+      }
+    }
+    return '';
+  };
+  return rows
+    .map((r): ExtractedStaffItem | null => {
+      const name = pick(r, ['staffname', 'employeename', 'name', 'staff']).slice(0, 100);
+      if (!name) return null;
+      const rateRaw = pick(r, ['rate', 'salary', 'monthlysalary', 'dailyrate', 'wage']).replace(/[^0-9.]/g, '');
+      const rateNum = Number(rateRaw || 0);
+      return {
+        name,
+        mobile: pick(r, ['mobile', 'phone', 'contact']).replace(/\D/g, '').slice(0, 10),
+        role: pick(r, ['role', 'type', 'designation']) || 'Tailor',
+        salaryType: normalizeSalaryTypeValue(pick(r, ['salarytype', 'paytype'])),
+        rate: Number.isFinite(rateNum) && rateNum >= 0 ? Math.round(rateNum * 100) / 100 : 0,
+        joiningDate: pick(r, ['joiningdate', 'joined', 'date']),
+        bankName: pick(r, ['bankname', 'bank']),
+        ifscCode: pick(r, ['ifsc', 'ifsccode']).toUpperCase(),
+        accountNumber: pick(r, ['accountnumber', 'accountno', 'account']),
+      };
+    })
+    .filter((x): x is ExtractedStaffItem => x !== null);
+}
+
+export function exportStaffToExcel(
+  employees: Array<{
+    id: string;
+    name: string;
+    type?: string;
+    mobile?: string;
+    salaryType?: string;
+    dailyRate?: number;
+    monthlySalary?: number;
+    joiningDate?: string;
+    status?: string;
+    bankName?: string;
+    ifscCode?: string;
+    accountNumber?: string;
+  }>,
+) {
+  const data = employees.map(e => ({
+    ID: e.id,
+    'Staff Name': e.name,
+    Role: e.type || 'Tailor',
+    Mobile: e.mobile || '',
+    'Salary Type': e.salaryType || 'Piece Rate',
+    Rate:
+      e.salaryType === 'Daily Wage'
+        ? e.dailyRate || 0
+        : e.salaryType === 'Fixed Monthly'
+          ? e.monthlySalary || 0
+          : 0,
+    'Joining Date': e.joiningDate || '',
+    Status: e.status || 'Active',
+    'Bank Name': e.bankName || '',
+    'IFSC Code': e.ifscCode || '',
+    'Account Number': e.accountNumber || '',
+  }));
+  const ws = XLSX.utils.json_to_sheet(data);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Staff Master');
+  XLSX.writeFile(wb, 'staff-master.xlsx');
 }

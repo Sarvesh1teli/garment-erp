@@ -1,12 +1,20 @@
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, CheckCircle2, Eye, IndianRupee, Plus, Printer, Save, Users, Edit, Trash2, X, Search, RotateCcw } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, Eye, IndianRupee, Plus, Printer, Save, Upload, Users, Edit, Trash2, X, Search, RotateCcw } from 'lucide-react';
 import type { CompanySettings } from '../settings/SettingsPage';
 import type { Employee as StaffEmployee, GarmentUnitSettings, SalaryType } from '../../shared/types';
 import { defaultCompanySettings, defaultGarmentUnitSettings } from '../../shared/defaults';
 import { CompanyPrintHeader, PrintPreview } from '../../shared/ui';
 import { VoiceStaffEntryButton } from '../../shared/VoiceStaffEntryButton';
 import { useGarmentUnit } from '../../shared/GarmentUnitContext';
+import { getStoredGeminiApiKey, setStoredGeminiApiKey } from '../../shared/voiceWorkEntry';
+import {
+  exportStaffToExcel,
+  extractStaffFromImage,
+  isSpreadsheetFile,
+  parseStaffFromSpreadsheet,
+  readImageOrPdfToDataUrl,
+} from '../../shared/workRateImageImport';
 
 export type { StaffEmployee };
 type WorkType={id:string;name:string;rate:number;status:'Active'|'Inactive';unit:string};
@@ -50,6 +58,101 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
   const [openStaffAction, setOpenStaffAction] = useState<string | null>(null);
   const [dropdownPos, setDropdownPos] = useState<{ top: number; left: number } | null>(null);
   const [showPrintStaff, setShowPrintStaff] = useState(false);
+  const [importStaffModal, setImportStaffModal] = useState<{
+    fileDataUrl: string;
+    fileName: string;
+    apiKeyInput: string;
+    duplicateAction: 'skip' | 'update';
+    extracting: boolean;
+    error: string;
+    items: {
+      key: string;
+      selected: boolean;
+      name: string;
+      mobile: string;
+      role: string;
+      salaryType: SalaryType;
+      rate: number;
+      joiningDate: string;
+      bankName: string;
+      ifscCode: string;
+      accountNumber: string;
+      existing: StaffEmployee | null;
+    }[];
+  } | null>(null);
+
+  const openImportStaffModal = () =>
+    setImportStaffModal({
+      fileDataUrl: '',
+      fileName: '',
+      apiKeyInput: getStoredGeminiApiKey(),
+      duplicateAction: 'skip',
+      extracting: false,
+      error: '',
+      items: [],
+    });
+
+  const handleImportStaffSave = () => {
+    if (!importStaffModal) return;
+    const chosen = importStaffModal.items.filter(r => r.selected && r.name.trim());
+    if (!chosen.length) {
+      setImportStaffModal(m => (m ? { ...m, error: 'Select at least one valid staff row.' } : m));
+      return;
+    }
+    let addedCount = 0;
+    let updatedCount = 0;
+    setEmployees(current => {
+      const next = [...current];
+      let maxNum = next.reduce((mx, e) => {
+        const match = /(\d+)$/.exec(e.id);
+        return Math.max(mx, match ? Number(match[1]) : 0);
+      }, 0);
+      const todayIso = new Date().toISOString().slice(0, 10);
+      for (const row of chosen) {
+        const cleanName = row.name.trim();
+        const existingIdx = next.findIndex(
+          e => e.name.trim().toLowerCase() === cleanName.toLowerCase(),
+        );
+        if (existingIdx >= 0) {
+          if (importStaffModal.duplicateAction === 'update') {
+            next[existingIdx] = {
+              ...next[existingIdx],
+              type: row.role || next[existingIdx].type,
+              mobile: row.mobile || next[existingIdx].mobile,
+              salaryType: row.salaryType,
+              dailyRate: row.salaryType === 'Daily Wage' ? row.rate : next[existingIdx].dailyRate,
+              monthlySalary: row.salaryType === 'Fixed Monthly' ? row.rate : next[existingIdx].monthlySalary,
+              joiningDate: row.joiningDate || next[existingIdx].joiningDate,
+            };
+            updatedCount++;
+          }
+          continue;
+        }
+        maxNum += 1;
+        const id = `EMP-${String(maxNum).padStart(3, '0')}`;
+        next.unshift({
+          id,
+          name: cleanName,
+          type: row.role || 'Tailor',
+          mobile: row.mobile || '',
+          salaryType: row.salaryType,
+          dailyRate: row.salaryType === 'Daily Wage' ? row.rate : 0,
+          monthlySalary: row.salaryType === 'Fixed Monthly' ? row.rate : 0,
+          joiningDate: row.joiningDate || todayIso,
+          status: 'Active',
+          address: '',
+          unit: activeUnit && activeUnit !== '__common__' ? activeUnit : undefined,
+        });
+        addedCount++;
+      }
+      return next;
+    });
+    setImportStaffModal(null);
+    setSavedPopup({
+      title: 'Staff Import Complete',
+      message: `${addedCount} staff added${updatedCount ? `, ${updatedCount} updated` : ''}.`,
+    });
+  };
 
   const roleFilterOptions = useMemo(() => {
     const extras = employees.map(e => (e.type || 'Staff').trim()).filter(Boolean);
@@ -286,6 +389,12 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
         </button>
       </div>
       <div style={{ display: 'flex', gap: '8px', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+        <button type="button" className="outline" onClick={() => exportStaffToExcel(sortedEmployees)} style={{ margin: 0, whiteSpace: 'nowrap' }} title="Download staff list as Excel">
+          <Download size={15} /> Download
+        </button>
+        <button type="button" className="outline" onClick={openImportStaffModal} style={{ margin: 0, whiteSpace: 'nowrap' }} title="Import staff from Image, PDF, Excel, or CSV">
+          <Upload size={15} /> Import Staff
+        </button>
         <button type="button" className="outline" onClick={() => setShowPrintStaff(true)} style={{ margin: 0, whiteSpace: 'nowrap' }} title="Print staff directory">
           <Printer size={15} /> Print
         </button>
@@ -725,6 +834,155 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
           </div>
         }
       />
+    )}
+
+    {importStaffModal && createPortal(
+      <div className="stock-modal-overlay bom-modal-overlay">
+        <section className="card measurement-form bom-template-modal" style={{ maxWidth: 960, width: '96vw', padding: 0, overflow: 'hidden' }} role="dialog" aria-modal="true" aria-label="Import Staff" onClick={e => e.stopPropagation()}>
+          <div className="form-title" style={{ margin: 0, padding: '16px 20px', background: '#dbeafe', borderBottom: '1px solid #93c5fd' }}>
+            <div>
+              <h3 style={{ margin: 0, color: '#1e3a8a' }}>Import Staff (AI / Excel / CSV)</h3>
+              <p style={{ margin: '3px 0 0', color: '#1e40af' }}>Upload Image, PDF, Excel (.xlsx/.xls), or CSV — review &amp; edit before saving.</p>
+            </div>
+            <button type="button" className="bom-modal-close" aria-label="Close import modal" onClick={() => !importStaffModal.extracting && setImportStaffModal(null)}><X size={20} /></button>
+          </div>
+          <div style={{ display: 'grid', gap: 14, padding: '16px 20px', maxHeight: '68vh', overflowY: 'auto' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end' }}>
+              <label style={{ flex: '1 1 260px', display: 'flex', flexDirection: 'column', gap: 6, margin: 0, fontSize: 12.5, fontWeight: 600, color: '#334155' }}>
+                Staff file (Image, PDF, Excel, CSV)
+                <input
+                  type="file"
+                  accept="image/*,application/pdf,.pdf,.xlsx,.xls,.csv"
+                  style={{ width: '100%', padding: '6px 8px', border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff', boxSizing: 'border-box' }}
+                  onChange={async e => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const byName = new Map(employees.map(emp => [emp.name.trim().toLowerCase(), emp]));
+                    if (isSpreadsheetFile(file)) {
+                      setImportStaffModal(m => (m ? { ...m, extracting: true, fileDataUrl: '', fileName: file.name, error: '' } : m));
+                      try {
+                        const extracted = await parseStaffFromSpreadsheet(file);
+                        const items = extracted.map((item, idx) => {
+                          const match = byName.get(item.name.trim().toLowerCase()) || null;
+                          return { key: `${idx}-${Date.now()}`, selected: !match || importStaffModal.duplicateAction === 'update', ...item, existing: match };
+                        });
+                        setImportStaffModal(m => (m ? { ...m, extracting: false, items, error: items.length ? '' : 'No staff rows found in this spreadsheet.' } : m));
+                      } catch (err) {
+                        setImportStaffModal(m => (m ? { ...m, extracting: false, error: (err as Error).message } : m));
+                      }
+                      return;
+                    }
+                    try {
+                      const dataUrl = await readImageOrPdfToDataUrl(file);
+                      setImportStaffModal(m => (m ? { ...m, fileDataUrl: dataUrl, fileName: file.name, error: '' } : m));
+                    } catch (err) {
+                      setImportStaffModal(m => (m ? { ...m, error: (err as Error).message } : m));
+                    }
+                  }}
+                />
+              </label>
+              <label style={{ flex: '1 1 220px', display: 'flex', flexDirection: 'column', gap: 6, margin: 0, fontSize: 12.5, fontWeight: 600, color: '#334155' }}>
+                Gemini API Key (for Image / PDF)
+                <input
+                  type="password"
+                  placeholder="AIza..."
+                  style={{ width: '100%', padding: '8px 10px', border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff', boxSizing: 'border-box' }}
+                  value={importStaffModal.apiKeyInput}
+                  onChange={e => {
+                    const val = e.target.value;
+                    setStoredGeminiApiKey(val);
+                    setImportStaffModal(m => (m ? { ...m, apiKeyInput: val } : m));
+                  }}
+                />
+              </label>
+              {importStaffModal.fileDataUrl && (
+                <button
+                  type="button"
+                  className="primary"
+                  style={{ height: 38, whiteSpace: 'nowrap', margin: 0 }}
+                  disabled={importStaffModal.extracting}
+                  onClick={async () => {
+                    setImportStaffModal(m => (m ? { ...m, extracting: true, error: '' } : m));
+                    try {
+                      const extracted = await extractStaffFromImage(importStaffModal.fileDataUrl, importStaffModal.apiKeyInput);
+                      const byName = new Map(employees.map(emp => [emp.name.trim().toLowerCase(), emp]));
+                      const items = extracted.map((item, idx) => {
+                        const match = byName.get(item.name.trim().toLowerCase()) || null;
+                        return { key: `${idx}-${Date.now()}`, selected: !match || importStaffModal.duplicateAction === 'update', ...item, existing: match };
+                      });
+                      setImportStaffModal(m => (m ? { ...m, extracting: false, items, error: items.length ? '' : 'No staff records found in this file.' } : m));
+                    } catch (err) {
+                      setImportStaffModal(m => (m ? { ...m, extracting: false, error: (err as Error).message } : m));
+                    }
+                  }}
+                >
+                  {importStaffModal.extracting ? 'Extracting...' : 'Extract Staff with AI'}
+                </button>
+              )}
+              <label style={{ display: 'flex', flexDirection: 'column', gap: 6, margin: 0, fontSize: 12.5, fontWeight: 600, color: '#334155', minWidth: 150 }}>
+                If name exists
+                <select style={{ padding: '7px 10px', border: '1px solid #cbd5e1', borderRadius: 8, background: '#fff' }} value={importStaffModal.duplicateAction} onChange={e => setImportStaffModal(m => (m ? { ...m, duplicateAction: e.target.value as 'skip' | 'update' } : m))}>
+                  <option value="skip">Skip existing</option>
+                  <option value="update">Update existing</option>
+                </select>
+              </label>
+            </div>
+            {importStaffModal.error && <p role="alert" className="stock-form-error" style={{ margin: 0 }}>{importStaffModal.error}</p>}
+            {importStaffModal.items.length > 0 && (
+              <div style={{ maxHeight: '42vh', overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: 8 }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+                  <thead>
+                    <tr style={{ background: '#f8fafc' }}>
+                      <th style={{ padding: 6, width: 32 }}><input type="checkbox" checked={importStaffModal.items.every(r => r.selected)} onChange={e => { const checked = e.target.checked; setImportStaffModal(m => (m ? { ...m, items: m.items.map(r => ({ ...r, selected: checked })) } : m)); }} /></th>
+                      <th style={{ padding: 6, textAlign: 'left' }}>Staff Name</th>
+                      <th style={{ padding: 6, width: 115, textAlign: 'left' }}>Mobile</th>
+                      <th style={{ padding: 6, width: 130, textAlign: 'left' }}>Role</th>
+                      <th style={{ padding: 6, width: 135, textAlign: 'left' }}>Salary Type</th>
+                      <th style={{ padding: 6, width: 95, textAlign: 'left' }}>Rate / Sal</th>
+                      <th style={{ padding: 6, width: 125, textAlign: 'left' }}>Joined</th>
+                      <th style={{ padding: 6, width: 90, textAlign: 'left' }}>Status</th>
+                      <th style={{ padding: 6, width: 44 }}></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {importStaffModal.items.map(row => (
+                      <tr key={row.key} style={{ borderTop: '1px solid #f1f5f9' }}>
+                        <td style={{ padding: 6, textAlign: 'center' }}><input type="checkbox" checked={row.selected} onChange={e => setImportStaffModal(m => (m ? { ...m, items: m.items.map(r => (r.key === row.key ? { ...r, selected: e.target.checked } : r)) } : m))} /></td>
+                        <td style={{ padding: 4 }}><input style={{ width: '100%', boxSizing: 'border-box' }} value={row.name} onChange={e => setImportStaffModal(m => (m ? { ...m, items: m.items.map(r => (r.key === row.key ? { ...r, name: e.target.value } : r)) } : m))} /></td>
+                        <td style={{ padding: 4 }}><input style={{ width: '100%', boxSizing: 'border-box' }} value={row.mobile} onChange={e => setImportStaffModal(m => (m ? { ...m, items: m.items.map(r => (r.key === row.key ? { ...r, mobile: e.target.value } : r)) } : m))} /></td>
+                        <td style={{ padding: 4 }}>
+                          <select style={{ width: '100%', boxSizing: 'border-box' }} value={row.role} onChange={e => setImportStaffModal(m => (m ? { ...m, items: m.items.map(r => (r.key === row.key ? { ...r, role: e.target.value } : r)) } : m))}>
+                            {STAFF_ROLES.map(rl => <option key={rl} value={rl}>{rl}</option>)}
+                          </select>
+                        </td>
+                        <td style={{ padding: 4 }}>
+                          <select style={{ width: '100%', boxSizing: 'border-box' }} value={row.salaryType} onChange={e => setImportStaffModal(m => (m ? { ...m, items: m.items.map(r => (r.key === row.key ? { ...r, salaryType: e.target.value as SalaryType } : r)) } : m))}>
+                            <option value="Piece Rate">Piece Rate</option>
+                            <option value="Daily Wage">Daily Wage</option>
+                            <option value="Fixed Monthly">Fixed Monthly</option>
+                          </select>
+                        </td>
+                        <td style={{ padding: 4 }}><input style={{ width: '100%', boxSizing: 'border-box' }} type="number" min="0" step="0.01" value={row.rate} onChange={e => setImportStaffModal(m => (m ? { ...m, items: m.items.map(r => (r.key === row.key ? { ...r, rate: Number(e.target.value) || 0 } : r)) } : m))} /></td>
+                        <td style={{ padding: 4 }}><input style={{ width: '100%', boxSizing: 'border-box' }} type="date" value={row.joiningDate} onChange={e => setImportStaffModal(m => (m ? { ...m, items: m.items.map(r => (r.key === row.key ? { ...r, joiningDate: e.target.value } : r)) } : m))} /></td>
+                        <td style={{ padding: 6, fontSize: 11.5 }}>{row.existing ? <span style={{ color: '#b45309', fontWeight: 600 }}>Exists</span> : <span style={{ color: '#15803d', fontWeight: 600 }}>New</span>}</td>
+                        <td style={{ padding: 4 }}><button type="button" className="outline mini-action danger" onClick={() => setImportStaffModal(m => (m ? { ...m, items: m.items.filter(r => r.key !== row.key) } : m))}><Trash2 size={14} /></button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+          <div className="form-actions" style={{ padding: '12px 20px', margin: 0, borderTop: '1px solid #e2e8f0', justifyContent: 'space-between' }}>
+            <button type="button" className="outline" onClick={() => setImportStaffModal(m => (m ? { ...m, items: [...m.items, { key: `manual-${Date.now()}`, selected: true, name: '', mobile: '', role: 'Tailor', salaryType: 'Piece Rate', rate: 0, joiningDate: new Date().toISOString().slice(0, 10), bankName: '', ifscCode: '', accountNumber: '', existing: null }] } : m))}><Plus size={14} /> Add Row</button>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" className="outline" onClick={() => setImportStaffModal(null)}>Cancel</button>
+              <button type="button" className="primary" disabled={!importStaffModal.items.some(r => r.selected && r.name.trim())} onClick={handleImportStaffSave}><Save size={15} /> Save {importStaffModal.items.filter(r => r.selected && r.name.trim()).length} Staff</button>
+            </div>
+          </div>
+        </section>
+      </div>,
+      document.body,
     )}
 
   </section>;

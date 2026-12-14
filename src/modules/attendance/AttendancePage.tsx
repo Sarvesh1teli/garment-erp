@@ -25,6 +25,7 @@ export function AttendancePage({ employees, attendance, setAttendance, company, 
   const multiUnit = Boolean(unitSettings.enabled && unitSettings.units.length > 0);
   const { activeUnit } = useGarmentUnit();
   const [unitFilter, setUnitFilter] = useState(() => activeUnit === '__common__' ? '__unassigned__' : (activeUnit || 'All'));
+  const [salaryTypeFilter, setSalaryTypeFilter] = useState<'All' | 'Piece Rate' | 'Daily Wage' | 'Fixed Monthly'>('All');
   useEffect(() => { setUnitFilter(activeUnit === '__common__' ? '__unassigned__' : (activeUnit || 'All')); }, [activeUnit]);
   const [tab, setTab] = useState<'mark' | 'register' | 'reports'>('mark');
   const [markDate, setMarkDate] = useState(todayDate);
@@ -54,11 +55,14 @@ export function AttendancePage({ employees, attendance, setAttendance, company, 
         if (unitFilter === '__unassigned__') { if (e.unit) return false; }
         else if (e.unit !== unitFilter) return false;
       }
+      if (salaryTypeFilter !== 'All' && (e.salaryType || 'Piece Rate') !== salaryTypeFilter) {
+        return false;
+      }
       seenId.add(idKey);
       if (nameKey) seenName.add(nameKey);
       return true;
     });
-  }, [employees, multiUnit, unitFilter]);
+  }, [employees, multiUnit, unitFilter, salaryTypeFilter]);
 
   const activeEmployees = useMemo(() => uniqueEmployees.filter(e => e.status === 'Active'), [uniqueEmployees]);
 
@@ -173,27 +177,19 @@ export function AttendancePage({ employees, attendance, setAttendance, company, 
     });
   };
 
-  const toggleRegisterDayStatus = (empId: string, dateStr: string) => {
+  const [regPicker, setRegPicker] = useState<{ empId: string; empName: string; dateStr: string; status: AttendanceStatus | '' } | null>(null);
+
+  const setRegisterDayStatus = (empId: string, dateStr: string, targetStatus: AttendanceStatus | '') => {
     setAttendance(current => {
-      const existingIndex = current.findIndex(a => a.employeeId === empId && a.date === dateStr);
-      if (existingIndex >= 0) {
-        const existing = current[existingIndex];
-        const cycle: Record<AttendanceStatus, AttendanceStatus | ''> = {
-          'Present': 'Holiday',
-          'Holiday': 'Absent',
-          'Absent': 'Half Day',
-          'Half Day': 'Leave',
-          'Leave': ''
-        };
-        const nextStatus = cycle[existing.status] || '';
-        if (!nextStatus) {
-          return current.filter(a => !(a.employeeId === empId && a.date === dateStr));
-        } else {
-          return current.map(a => (a.employeeId === empId && a.date === dateStr ? { ...a, status: nextStatus } : a));
-        }
-      } else {
-        return [{ id: `ATT-${dateStr}-${empId}`, date: dateStr, employeeId: empId, status: 'Present' }, ...current];
+      const existing = current.find(a => a.employeeId === empId && a.date === dateStr);
+      const nextStatus = existing && targetStatus && existing.status === targetStatus ? '' : targetStatus;
+      if (!nextStatus) {
+        return current.filter(a => !(a.employeeId === empId && a.date === dateStr));
       }
+      if (existing) {
+        return current.map(a => (a.employeeId === empId && a.date === dateStr ? { ...a, status: nextStatus } : a));
+      }
+      return [{ id: `ATT-${dateStr}-${empId}`, date: dateStr, employeeId: empId, status: nextStatus }, ...current];
     });
   };
 
@@ -393,6 +389,24 @@ export function AttendancePage({ employees, attendance, setAttendance, company, 
               <input type="date" value={markDate} onChange={e => setMarkDate(e.target.value)} />
             </label>
             <label>
+              Salary Type
+              <select
+                value={salaryTypeFilter}
+                onChange={e => {
+                  setSalaryTypeFilter(e.target.value as 'All' | 'Piece Rate' | 'Daily Wage' | 'Fixed Monthly');
+                  setDailyStaffFilter('All');
+                  setSelectedEmployeeId('All');
+                  setDailyPage(1);
+                  setRegisterPage(1);
+                }}
+              >
+                <option value="All">All Salary Types</option>
+                <option value="Piece Rate">Piece Rate</option>
+                <option value="Daily Wage">Daily Wage</option>
+                <option value="Fixed Monthly">Fixed Monthly</option>
+              </select>
+            </label>
+            <label>
               Staff Member
               <select value={dailyStaffFilter} onChange={e => setDailyStaffFilter(e.target.value)}>
                 <option value="All">All Staff</option>
@@ -560,6 +574,24 @@ export function AttendancePage({ employees, attendance, setAttendance, company, 
               </select>
             </label>
             <label>
+              Salary Type
+              <select
+                value={salaryTypeFilter}
+                onChange={e => {
+                  setSalaryTypeFilter(e.target.value as 'All' | 'Piece Rate' | 'Daily Wage' | 'Fixed Monthly');
+                  setDailyStaffFilter('All');
+                  setSelectedEmployeeId('All');
+                  setDailyPage(1);
+                  setRegisterPage(1);
+                }}
+              >
+                <option value="All">All Salary Types</option>
+                <option value="Piece Rate">Piece Rate</option>
+                <option value="Daily Wage">Daily Wage</option>
+                <option value="Fixed Monthly">Fixed Monthly</option>
+              </select>
+            </label>
+            <label>
               Staff Member
               <select
                 value={selectedEmployeeId}
@@ -588,7 +620,7 @@ export function AttendancePage({ employees, attendance, setAttendance, company, 
             <div className="cardhead">
               <div>
                 <h2>Monthly Attendance Register ({MONTHS[selectedMonth]} {selectedYear})</h2>
-                <p>Day-by-day attendance grid — click any cell to toggle (P → H → A → HD → L → clear)</p>
+                <p>Day-by-day attendance grid — click any cell to mark or toggle</p>
               </div>
             </div>
             <div style={{ overflowX: 'auto', width: '100%', maxWidth: '100%', position: 'relative' }}>
@@ -634,9 +666,9 @@ export function AttendancePage({ employees, attendance, setAttendance, company, 
                           return (
                             <td
                               key={d}
-                              onClick={() => toggleRegisterDayStatus(emp.id, dateStr)}
+                              onClick={() => setRegPicker({ empId: emp.id, empName: emp.name, dateStr, status: match?.status || '' })}
                               style={{ textAlign: 'center', padding: '6px 2px', background: bg, color, fontWeight: 700, cursor: 'pointer' }}
-                              title={`Click to cycle/toggle attendance for ${emp.name} on day ${d}`}
+                              title={`Click to mark or toggle attendance for ${emp.name} on day ${d}`}
                             >
                               {symbol}
                             </td>
@@ -721,6 +753,24 @@ export function AttendancePage({ employees, attendance, setAttendance, company, 
               </select>
             </label>
             <label>
+              Salary Type
+              <select
+                value={salaryTypeFilter}
+                onChange={e => {
+                  setSalaryTypeFilter(e.target.value as 'All' | 'Piece Rate' | 'Daily Wage' | 'Fixed Monthly');
+                  setDailyStaffFilter('All');
+                  setSelectedEmployeeId('All');
+                  setDailyPage(1);
+                  setRegisterPage(1);
+                }}
+              >
+                <option value="All">All Salary Types</option>
+                <option value="Piece Rate">Piece Rate</option>
+                <option value="Daily Wage">Daily Wage</option>
+                <option value="Fixed Monthly">Fixed Monthly</option>
+              </select>
+            </label>
+            <label>
               Staff Member
               <select
                 value={selectedEmployeeId}
@@ -765,6 +815,54 @@ export function AttendancePage({ employees, attendance, setAttendance, company, 
             })}
           />
         </>
+      )}
+
+      {regPicker && (
+        <div className="salary-modal-overlay" onClick={() => setRegPicker(null)}>
+          <div className="salary-modal" style={{ maxWidth: 420 }} onClick={e => e.stopPropagation()}>
+            <h3 style={{ margin: '0 0 6px' }}>{regPicker.empName} · {regPicker.dateStr}</h3>
+            <p style={{ margin: '0 0 12px', fontSize: 12.5, color: '#64748b' }}>
+              Current: <strong>{regPicker.status || 'Unmarked'}</strong> (click active option to clear)
+            </p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {([
+                ['Present', 'P · Present', '#dcfce7', '#15803d', '#16a34a'],
+                ['Absent', 'A · Absent', '#fee2e2', '#b91c1c', '#dc2626'],
+                ['Half Day', '1/2 day', '#fef3c7', '#b45309', '#d97706'],
+                ['Leave', 'L · Leave', '#ede9fe', '#6d28d9', '#7c3aed'],
+                ['Holiday', 'Holiday', '#dbeafe', '#1d4ed8', '#2563eb'],
+                ['', 'Clear', '#f1f5f9', '#475569', '#cbd5e1'],
+              ] as const).map(([opt, label, bg, fg, activeBg]) => {
+                const isActive = opt !== '' && regPicker.status === opt;
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => {
+                      setRegisterDayStatus(regPicker.empId, regPicker.dateStr, opt);
+                      setRegPicker(null);
+                    }}
+                    style={{
+                      padding: '8px 12px',
+                      borderRadius: 8,
+                      border: `1.5px solid ${isActive ? activeBg : '#cbd5e1'}`,
+                      background: isActive ? activeBg : bg,
+                      color: isActive ? '#ffffff' : fg,
+                      fontWeight: 700,
+                      fontSize: 12.5,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="salary-modal-actions" style={{ marginTop: 14 }}>
+              <button type="button" className="outline" onClick={() => setRegPicker(null)}>Close</button>
+            </div>
+          </div>
+        </div>
       )}
 
       {toast && <div className="toast"><span className="toast-dot"></span>{toast}</div>}

@@ -90,12 +90,20 @@ export function StaffWorkPaySummary({
         return sum + w.quantity * (w.rateSnapshot ?? wt?.rate ?? 0);
       }, 0);
       const salaryType = emp.salaryType || 'Piece Rate';
-      const workedDays = new Set([
-        ...empEntries.map(w => w.date),
-        ...attendance
-          .filter(a => a.employeeId === emp.id && inRange(a.date, from, to) && a.status === 'Present')
-          .map(a => a.date),
-      ]).size;
+      const empAtt = attendance.filter(a => a.employeeId === emp.id && inRange(a.date, from, to));
+      const attPresent = empAtt.filter(a => a.status === 'Present').length;
+      const attHalf = empAtt.filter(a => a.status === 'Half Day').length;
+      const attAbsent = empAtt.filter(a => a.status === 'Absent').length;
+      const attLeave = empAtt.filter(a => a.status === 'Leave').length;
+      const attHoliday = empAtt.filter(a => a.status === 'Holiday').length;
+      const attExceptions = empAtt.filter(a => a.status !== 'Present').sort((a, b) => a.date.localeCompare(b.date));
+      const workedDays =
+        salaryType === 'Daily Wage' || salaryType === 'Fixed Monthly'
+          ? attPresent + attHalf * 0.5
+          : new Set([
+              ...empEntries.map(w => w.date),
+              ...empAtt.filter(a => a.status === 'Present').map(a => a.date),
+            ]).size;
 
       const empOvertime = overtimeEntries.filter(ot => ot.employeeId === emp.id && inRange(ot.date, from, to));
       const otHours = Math.round(empOvertime.reduce((sum, ot) => sum + ot.hours, 0) * 100) / 100;
@@ -120,6 +128,15 @@ export function StaffWorkPaySummary({
         salaryType,
         entries: empEntries,
         overtime: empOvertime,
+        attSummary: {
+          present: attPresent,
+          halfDay: attHalf,
+          absent: attAbsent,
+          leave: attLeave,
+          holiday: attHoliday,
+          workedDays,
+          exceptions: attExceptions,
+        },
         pieces,
         workedDays,
         otHours,
@@ -463,7 +480,16 @@ export function StaffWorkPaySummary({
                     <td><strong>{money(singleRow.otAmount)}</strong></td>
                   </tr>
                 )}
-                {!singleTypeBreakdown.length && !singleRow.overtime.length && (
+                {(singleRow.emp.salaryType === 'Fixed Monthly' || singleRow.emp.salaryType === 'Daily Wage') && (
+                  <tr style={{ cursor: 'pointer' }} onClick={() => setDetailEmployeeId(singleRow.emp.id)}>
+                    <td><strong>{singleRow.emp.salaryType === 'Fixed Monthly' ? 'Fixed Monthly Salary' : 'Daily Wage Attendance'}</strong></td>
+                    <td>{singleRow.emp.salaryType === 'Fixed Monthly' ? `${from} to ${to}` : `${singleRow.workedDays} days`}</td>
+                    <td><span style={{ color: '#007c68', fontWeight: 700 }}>{singleRow.workedDays} days</span></td>
+                    <td>{singleRow.emp.salaryType === 'Fixed Monthly' ? `${money(singleRow.emp.monthlySalary || 0)} / month` : `${money(singleRow.emp.dailyRate || 0)} / day`}</td>
+                    <td><strong>{money(Math.max(0, singleRow.earned - singleRow.otAmount))}</strong></td>
+                  </tr>
+                )}
+                {!singleTypeBreakdown.length && !singleRow.otHours && singleRow.emp.salaryType !== 'Fixed Monthly' && singleRow.emp.salaryType !== 'Daily Wage' && (
                   <tr><td colSpan={5} style={{ textAlign: 'center', padding: 20 }}>No work entries found for {singleRow.emp.name} in this date range.</td></tr>
                 )}
               </tbody>
@@ -558,11 +584,47 @@ export function StaffWorkPaySummary({
                       <td>{ot.remarks || '-'}</td>
                     </tr>
                   ))}
-                  {!selectedRow.entries.length && !selectedRow.overtime.length && (
+                  {(selectedRow.salaryType === 'Daily Wage' || selectedRow.salaryType === 'Fixed Monthly') && (
+                    <>
+                      <tr>
+                        <td>{from || '-'} to {to || '-'}</td>
+                        <td><strong>{selectedRow.salaryType === 'Daily Wage' ? 'Present Days' : 'Monthly Base Salary'}</strong></td>
+                        <td><strong>{selectedRow.salaryType === 'Daily Wage' ? `${selectedRow.attSummary.present} days` : '1 month'}</strong></td>
+                        <td>{selectedRow.salaryType === 'Daily Wage' ? money(selectedRow.emp.dailyRate || 0) : money(selectedRow.emp.monthlySalary || 0)}</td>
+                        <td><strong>{selectedRow.salaryType === 'Daily Wage' ? money(selectedRow.attSummary.present * (selectedRow.emp.dailyRate || 0)) : money(selectedRow.emp.monthlySalary || 0)}</strong></td>
+                        <td>P: {selectedRow.attSummary.present} · 1/2: {selectedRow.attSummary.halfDay} · A: {selectedRow.attSummary.absent} · L: {selectedRow.attSummary.leave}{selectedRow.attSummary.holiday ? ` · H: ${selectedRow.attSummary.holiday}` : ''}</td>
+                      </tr>
+                      {selectedRow.salaryType === 'Daily Wage' && selectedRow.attSummary.halfDay > 0 && (
+                        <tr>
+                          <td>{from || '-'} to {to || '-'}</td>
+                          <td><strong>Half Days</strong></td>
+                          <td><strong>{selectedRow.attSummary.halfDay} days</strong></td>
+                          <td>{money((selectedRow.emp.dailyRate || 0) / 2)}</td>
+                          <td><strong>{money(selectedRow.attSummary.halfDay * ((selectedRow.emp.dailyRate || 0) / 2))}</strong></td>
+                          <td>Half-day rate</td>
+                        </tr>
+                      )}
+                    </>
+                  )}
+                  {!selectedRow.entries.length && !selectedRow.overtime.length && selectedRow.salaryType === 'Piece Rate' && (
                     <tr><td colSpan={6} style={{ textAlign: 'center', padding: 16 }}>No piece-rate or overtime entries in this period.</td></tr>
                   )}
                 </tbody>
               </table>
+              {(selectedRow.salaryType === 'Daily Wage' || selectedRow.salaryType === 'Fixed Monthly') && selectedRow.attSummary.exceptions.length > 0 && (
+                <div style={{ marginTop: 14 }}>
+                  <strong style={{ display: 'block', fontSize: 12, marginBottom: 8 }}>
+                    Absent / Half Day / Leave / Holiday Dates ({selectedRow.attSummary.exceptions.length}):
+                  </strong>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {selectedRow.attSummary.exceptions.map(ex => (
+                      <span key={ex.date} className="job-step-pill" style={{ background: ex.status === 'Absent' ? '#fee2e2' : ex.status === 'Half Day' ? '#fef3c7' : '#ede9fe', color: ex.status === 'Absent' ? '#b91c1c' : ex.status === 'Half Day' ? '#92400e' : '#5b21b6' }}>
+                        {ex.date} · {ex.status}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </section>
         </div>,
