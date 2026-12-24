@@ -11,9 +11,18 @@ export function FabricEstimateFields({ value, rates, garment, size, gender, quan
   onChange: (value: FabricEstimate) => void;
 }) {
   const matches = matchingFabricRates(rates, garment, size, gender);
+  const [expanded, setExpanded] = useState(() => Boolean(value?.widthInches || value?.metresPerPiece));
   return <section className="job-stage-setup fabric-estimate-fields">
-    <h3>Fabric Estimate (optional)</h3>
-    <div className="form-grid">
+    <button
+      type="button"
+      onClick={() => setExpanded(v => !v)}
+      style={{ width: '100%', padding: '2px 0', background: 'transparent', border: 0, textAlign: 'left', fontWeight: 700, fontSize: 13, color: '#1e3a8a', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+    >
+      <span>Fabric Estimate (optional){value?.metresPerPiece ? ` · ${fabricMetres(quantity, value)} m` : ''}</span>
+      <span style={{ fontSize: 11.5 }}>{expanded ? '▲ Collapse' : '▼ Expand'}</span>
+    </button>
+    {expanded && <>
+    <div className="form-grid" style={{ marginTop: 10 }}>
       <label>Fabric width (inches)<input type="number" min="0.1" step="any" value={value?.widthInches||''} onChange={event=>{
         const widthInches=Number(event.target.value);
         const rate=matches.find(row=>row.widthInches===widthInches);
@@ -23,6 +32,7 @@ export function FabricEstimateFields({ value, rates, garment, size, gender, quan
       <label>Estimated total<div className="readonly-field">{value?.metresPerPiece?`${fabricMetres(quantity,value)} m for ${quantity} garments`:'Not set'}</div></label>
     </div>
     <p>{matches.length>0?`Master widths available: ${matches.map(row=>`${row.widthInches} inches`).join(', ')}.`:'No matching active master rate. Enter fabric details when required.'} {value?.masterId?'Master rate selected.':'Job-specific values can be entered manually.'}</p>
+    </>}
   </section>;
 }
 

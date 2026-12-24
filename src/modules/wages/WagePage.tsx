@@ -11,6 +11,7 @@ import { advanceUsedInSalary } from '../../shared/advanceProtection';
 
 import { SalarySmsAction } from '../../shared/GarmentReceiptSmsActions';
 import { VoiceWorkEntryButton } from '../../shared/VoiceWorkEntryButton';
+import { AllStaffWorkEntryGrid } from './AllStaffWorkEntryGrid';
 import { SmsComposerModal, type SmsDraft } from '../../shared/SmsComposerModal';
 import { formatSalarySms, sendSmsViaGateway, type SmsLanguage } from '../../shared/sms';
 
@@ -28,7 +29,7 @@ import { defaultGarmentPrices, defaultGarmentUnitSettings, defaultWorkTypes } fr
 
 import { CompanyPrintHeader, PrintPreview, SalaryPrintFooter, SalaryPrintHeader, Stats, Table } from '../../shared/ui';
 
-import { inRange, money, useStoredState, workTypeCode } from '../../shared/utils';
+import { compareStaffOrder, inRange, money, useStoredState, workTypeCode } from '../../shared/utils';
 import { StaffWorkPaySummary } from './StaffWorkPaySummary';
 import { DailyWorkSheetPanel } from './DailyWorkSheetPanel';
 import { AttachmentPreviewModal, readAndCompressAttachment, type AttachmentData } from '../../shared/attachmentUtils';
@@ -126,9 +127,9 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
   const [payProofError,setPayProofError]=useState('');
   const [salaryPreviewProof,setSalaryPreviewProof]=useState<AttachmentData|null>(null);
   const payLock=useRef(false);
-  const payModalSnapshotRef=useRef<{leaveDays:number;leaveDeductionMode:LeaveDeductionMode;manualDeduction:number;recover:number;roundOffAdjustment:number;mode:'Cash'|'UPI'|'Bank'}|null>(null);
+  const payModalSnapshotRef=useRef<{leaveDays:number;leaveDeductionMode:LeaveDeductionMode;manualDeduction:number;recover:number;roundOffAdjustment:number;mode:'Cash'|'UPI'|'Bank';dailyWorkedDaysOverride:number|null}|null>(null);
   const openPayModal=()=>{
-    payModalSnapshotRef.current={leaveDays,leaveDeductionMode,manualDeduction,recover,roundOffAdjustment,mode};
+    payModalSnapshotRef.current={leaveDays,leaveDeductionMode,manualDeduction,recover,roundOffAdjustment,mode,dailyWorkedDaysOverride};
     setPayModalDate(new Date().toISOString().slice(0,10));
     setPayModalRemarks('');
     setPayModalSms(false);
@@ -145,6 +146,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
       setRecover(snap.recover);
       setRoundOffAdjustment(snap.roundOffAdjustment);
       setMode(snap.mode);
+      setDailyWorkedDaysOverride(snap.dailyWorkedDaysOverride);
       payModalSnapshotRef.current=null;
     }
     setPayProof(null);
@@ -182,6 +184,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
   const jobWork=useJobWork();
 
   const [workSubTab,setWorkSubTab]=useState<'entry'|'history'|'overtime'|'summary'|'sheet'>('entry');
+  const [workEntryMode,setWorkEntryMode]=useState<'grid'|'single'>('grid');
   const [salarySubTab,setSalarySubTab]=useState<'individual'|'payable'>('payable');
   const [workLinkMessage,setWorkLinkMessage]=useState('');
   const [correctionReason,setCorrectionReason]=useState('');
@@ -207,8 +210,11 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
   const [breakdownShowRate,setBreakdownShowRate]=useState(true);
 
   const [viewHistory,setViewHistory]=useState<SalaryPayment|null>(null);
+  const [viewHistoryBreakdown,setViewHistoryBreakdown]=useState<SalaryPayment|null>(null);
 
   const [leaveDays,setLeaveDays]=useState(0);
+  const [dailyWorkedDaysOverride,setDailyWorkedDaysOverride]=useState<number|null>(null);
+  const [fixedCountMode,setFixedCountMode]=useState<'absent'|'present'>('absent');
 
   const [leaveDeductionMode,setLeaveDeductionMode]=useState<LeaveDeductionMode>('None');
 
@@ -288,7 +294,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
     if(garmentUnitFilter==='__unassigned__')return !empUnit;
     return empUnit===garmentUnitFilter;
   };
-  const unitFilteredEmployees=useMemo(()=>employees.filter(e=>matchesUnit(e.id,e.unit)&&matchesSalaryType(e.id)),[employees,multiUnit,garmentUnitFilter,salaryTypeFilter]);
+  const unitFilteredEmployees=useMemo(()=>employees.filter(e=>matchesUnit(e.id,e.unit)&&matchesSalaryType(e.id)).sort(compareStaffOrder),[employees,multiUnit,garmentUnitFilter,salaryTypeFilter]);
 
 
 
@@ -331,7 +337,10 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
   // Auto-sync attendance absent days when employee, date range, or attendance changes
 
   useEffect(()=>{
-
+    if(!payModalSnapshotRef.current){
+      setDailyWorkedDaysOverride(null);
+      setFixedCountMode('absent');
+    }
     if(!employeeId||salaryType!=='Fixed Monthly'||payModalSnapshotRef.current)return;
 
     const periodAttendance=(attendance||[]).filter(a=>a.employeeId===employeeId&&inRange(a.date,from,to));
@@ -356,7 +365,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   const employee=employees.find(e=>e.id===employeeId)||{id:'',name:'No staff selected',mobile:'',address:'',joiningDate:'',type:'Labour',status:'Active'};
 
-  const activeStaff=employees.filter(e=>e.status==='Active'&&matchesUnit(e.id,e.unit));
+  const activeStaff=employees.filter(e=>e.status==='Active'&&matchesUnit(e.id,e.unit)).sort(compareStaffOrder);
   const filteredActiveStaff=activeStaff.filter(e=>{
     if(!matchesSalaryType(e.id))return false;
     const q=employeeSearch.trim().toLowerCase();
@@ -644,7 +653,9 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   const attendanceWorkedDays = attendancePresentDays + attendanceHalfDays;
 
-  const workedDaysCount = attendanceWorkedDays > 0 ? attendanceWorkedDays : new Set(periodWork.map(w => w.date)).size;
+  const autoWorkedDaysCount = attendanceWorkedDays > 0 ? attendanceWorkedDays : new Set(periodWork.map(w => w.date)).size;
+
+  const workedDaysCount = salaryType === 'Daily Wage' && dailyWorkedDaysOverride !== null ? dailyWorkedDaysOverride : autoWorkedDaysCount;
 
   const pieceWorkTotal=summary.reduce((a,b)=>a+b.amount,0);
 
@@ -702,22 +713,33 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
   const ledgerRows=ledger.map(l=>{ledgerBalance=Math.max(0,ledgerBalance+l.delta);return [l.date,l.type,money(l.amount),money(ledgerBalance)]});
 
-  const reportEmployees=employeeId?[employee]:employees;
+  const reportEmployees=employeeId?[employee]:unitFilteredEmployees;
 
   const employeeSalaryRows=reportEmployees.map(e=>{
+    const st=normalizeSalaryType(e.salaryType);
     const rows=workEntries.filter(w=>w.employeeId===e.id&&inRange(w.date,from,to));
-    const gross=rows.reduce((sum,w)=>{const wt=workTypes.find(x=>x.id===w.workTypeId)||defaultWorkTypes.find(x=>x.id===w.workTypeId)!;return sum+w.quantity*(w.rateSnapshot??wt.rate)},0);
+    const pieceGross=rows.reduce((sum,w)=>{const wt=workTypes.find(x=>x.id===w.workTypeId)||defaultWorkTypes.find(x=>x.id===w.workTypeId)!;return sum+w.quantity*(w.rateSnapshot??wt?.rate??0)},0);
+    const periodSlips=salaryHistory.filter(s=>s.employeeId===e.id&&(!to||s.from<=to)&&(!from||s.to>=from));
+    const empAtt=(attendance||[]).filter(a=>a.employeeId===e.id&&inRange(a.date,from,to));
+    const workedDays=empAtt.reduce((sum,a)=>sum+(a.status==='Present'?1:a.status==='Half Day'?0.5:0),0);
+    const gross=periodSlips.length>0
+      ? periodSlips.reduce((sum,p)=>sum+(p.gross||0),0)
+      : st==='Fixed Monthly'
+        ? (e.monthlySalary||0)
+        : st==='Daily Wage'
+          ? workedDays*(e.dailyRate||0)
+          : pieceGross;
     const adv=advances.filter(a=>a.employeeId===e.id&&(!to||a.date<=to)).reduce((a,b)=>a+b.amount,0);
-    const rec=employeeId?safeRecover:salaryHistory.filter(s=>s.employeeId===e.id&&(!to||s.from<=to)&&(!from||s.to>=from)).reduce((sum,p)=>sum+(p.recover||0),0);
+    const rec=employeeId?safeRecover:periodSlips.reduce((sum,p)=>sum+(p.recover||0),0);
     const net=employeeId?netPayable:Math.max(0,gross-rec);
-    return {row:[e.name,money(gross),money(adv),money(rec),money(net)],hasData:gross>0||adv>0||rec>0};
+    return {row:[e.name,money(gross),money(adv),money(rec),money(net)],hasData:gross>0||adv>0||rec>0||st==='Fixed Monthly'||st==='Daily Wage'};
   }).filter(item=>employeeId||item.hasData).map(item=>item.row);
 
   const allLedgerRows=(()=>{
     if(employeeId)return ledgerRows;
     const events=[
-      ...advances.filter(a=>!to||a.date<=to).map(a=>({empId:a.employeeId,date:a.date,type:'Advance Given',amount:a.amount,delta:a.amount})),
-      ...salaryHistory.filter(s=>!to||s.paidDate<=to).map(s=>({empId:s.employeeId,date:s.paidDate,type:`Salary Recovery (${s.id})`,amount:s.recover||0,delta:-(s.recover||0)})),
+      ...advances.filter(a=>(!to||a.date<=to)&&matchesUnit(a.employeeId)&&matchesSalaryType(a.employeeId)).map(a=>({empId:a.employeeId,date:a.date,type:'Advance Given',amount:a.amount,delta:a.amount})),
+      ...salaryHistory.filter(s=>(!to||s.paidDate<=to)&&matchesUnit(s.employeeId,s.unit)&&matchesSalaryType(s.employeeId)).map(s=>({empId:s.employeeId,date:s.paidDate,type:`Salary Recovery (${s.id})`,amount:s.recover||0,delta:-(s.recover||0)})),
     ].filter(ev=>ev.amount>0).sort((a,b)=>a.date.localeCompare(b.date));
     const balances:Record<string,number>={};
     return events.map(ev=>{
@@ -727,7 +749,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
     });
   })();
 
-  const reportWork=employeeId?periodWork:workEntries.filter(w=>inRange(w.date,from,to));
+  const reportWork=employeeId?periodWork:workEntries.filter(w=>matchesUnit(w.employeeId)&&matchesSalaryType(w.employeeId)&&inRange(w.date,from,to));
   const reportProduction=reportWork.reduce((sum,w)=>sum+w.quantity,0);
 
   const advanceBalanceRows=reportEmployees.map(e=>{
@@ -1071,316 +1093,233 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
 
 
-  const bdUnit=multiUnit?selectedEmp?.unit:undefined;
-  const bdCompany=bdUnit?{...company,name:bdUnit}:company;
-  const workBreakdownDoc = (
-
-    <div className="tax-doc salary-doc">
-
-      <SalaryPrintHeader company={bdCompany}/>
-
-      <h1 style={{textAlign:'center',fontSize:'1.1em',fontWeight:800,letterSpacing:1,margin:'8px 0 12px',textTransform:'uppercase'}}>WORK BREAKDOWN &amp; SALARY SLIP</h1>
-
-
-
-      {/* Header meta row: Slip No | Pay Period | Worked Days | Total Pieces */}
-
-      <table style={{width:'100%',borderCollapse:'collapse',marginBottom:10,border:'1.5px solid #222'}}>
-
-        <tbody>
-
-          <tr>
-
-            <td style={{border:'1px solid #bbb',padding:'7px 12px',width:'20%'}}>
-
-              <div style={{fontSize:11,color:'#555',fontWeight:600}}>Slip No</div>
-
-              <div style={{fontWeight:700,fontSize:13}}>{nextSalId}</div>
-
-            </td>
-
-            <td style={{border:'1px solid #bbb',padding:'7px 12px',width:'35%'}}>
-
-              <div style={{fontSize:11,color:'#555',fontWeight:600}}>Pay Period</div>
-
-              <div style={{fontWeight:700,fontSize:13}}>{(() => {
-
-                const fmt = (d: string) => { const p = d.split('-'); return p.length===3?`${p[2]}-${p[1]}-${p[0]}`:d; };
-
-                return `${fmt(from)} to ${fmt(to)}`;
-
-              })()}</div>
-
-            </td>
-
-            <td style={{border:'1px solid #bbb',padding:'7px 12px',width:'22%'}}>
-
-              <div style={{fontSize:11,color:'#555',fontWeight:600}}>Worked Days</div>
-
-              <div style={{fontWeight:700,fontSize:13}}>{workedDaysCount} Days</div>
-
-            </td>
-
-            <td style={{border:'1px solid #bbb',padding:'7px 12px',width:'23%'}}>
-
-              <div style={{fontSize:11,color:'#555',fontWeight:600}}>Total Pieces</div>
-
-              <div style={{fontWeight:700,fontSize:13}}>{totalProduction} pcs</div>
-
-            </td>
-
-          </tr>
-
-        </tbody>
-
-      </table>
-
-
-
-      {/* Employee Details | Payment Summary */}
-
-      <table style={{width:'100%',borderCollapse:'collapse',marginBottom:10,border:'1.5px solid #222'}}>
-
-        <thead>
-
-          <tr>
-
-            <th style={{border:'1px solid #1d4ed8',padding:'6px 12px',background:'#1d4ed8',color:'#ffffff',textAlign:'left',fontSize:12,fontWeight:700,width:'50%'}}>EMPLOYEE DETAILS</th>
-
-            <th style={{border:'1px solid #1d4ed8',padding:'6px 12px',background:'#1d4ed8',color:'#ffffff',textAlign:'left',fontSize:12,fontWeight:700,width:'50%'}}>PAYMENT SUMMARY</th>
-
-          </tr>
-
-        </thead>
-
-        <tbody>
-
-          <tr>
-
-            <td style={{border:'1px solid #bbb',padding:'10px 12px',verticalAlign:'top',fontSize:13}}>
-
-              <div style={{fontWeight:700,marginBottom:4}}>{employee.name}</div>
-
-              <div>Employee ID: {employee.id}</div>
-
-              <div>Category / Role: {employee.type}</div>
-
-              <div>Salary Type: {salaryType}{salaryType==='Daily Wage'?` (${money(dailyWageRate)}/day)`:salaryType==='Fixed Monthly'?` (${money(fixedMonthlySalary)}/month)`:''}</div>
-
-              <div>Mobile: {employee.mobile}</div>
-
-            </td>
-
-            <td style={{border:'1px solid #bbb',padding:'10px 12px',verticalAlign:'top',fontSize:13}}>
-
-              <div>Gross work earnings: <strong style={{color:'#1e3a8a'}}>{money(totalWork)}</strong></div>
-
-              <div>Advance recovered: <strong>{money(safeRecover)}</strong></div>
-
-              <div>Round Off: <strong>{money(roundOffAdjustment)}</strong></div>
-
-              <div>Net payable: <strong style={{color:'#15803d',fontSize:14}}>{money(netPayable)}</strong></div>
-
-              <div>Closing advance balance: <strong>{money(closingAdvance)}</strong></div>
-
-            </td>
-
-          </tr>
-
-        </tbody>
-
-      </table>
-
-
-
-      {/* Work Operations Summary Table - grouped by work type */}
-
-      <table style={{width:'100%',borderCollapse:'collapse',marginBottom:0,border:'1.5px solid #222'}}>
-
-        <thead>
-
-          <tr>
-
-            <th style={{border:'1px solid #1d4ed8',padding:'7px 10px',background:'#1d4ed8',color:'#ffffff',textAlign:'center',width:'8%',fontSize:12}}>SL</th>
-
-            <th style={{border:'1px solid #1d4ed8',padding:'7px 12px',background:'#1d4ed8',color:'#ffffff',textAlign:'left',fontSize:12}}>WORK OPERATION / STITCH TYPE</th>
-
-            <th style={{border:'1px solid #1d4ed8',padding:'7px 12px',background:'#1d4ed8',color:'#ffffff',textAlign:'center',width:'18%',fontSize:12}}>QTY (PCS)</th>
-
-            <th style={{border:'1px solid #1d4ed8',padding:'7px 12px',background:'#1d4ed8',color:'#ffffff',textAlign:'right',width:'18%',fontSize:12}}>AMOUNT</th>
-
-          </tr>
-
-        </thead>
-
-        <tbody>
-
-          {salaryType==='Daily Wage'&&(
+  const buildWorkBreakdownDoc = (p?: SalaryPayment) => {
+    const targetEmp = p ? (employees.find(e => e.id === p.employeeId) || { id: p.employeeId, name: p.employeeId, type: 'Staff', mobile: '-', salaryType: p.salaryType || 'Piece Rate', dailyRate: 0, monthlySalary: 0, unit: p.unit }) : employee;
+    const bdFrom = p ? p.from : from;
+    const bdTo = p ? p.to : to;
+    const bdSlipNo = p ? p.id : nextSalId;
+    const bdSt = p ? (p.salaryType || normalizeSalaryType(targetEmp.salaryType)) : salaryType;
+    const bdDailyRate = targetEmp.dailyRate || 0;
+    const bdMonthlySalary = targetEmp.monthlySalary || 0;
+    const bdLeaveDeduct = p ? (p.leaveDeductionAmount || 0) : leaveDeductionAmount;
+    const bdUnit = multiUnit ? (p?.unit || targetEmp.unit) : undefined;
+    const bdCompany = bdUnit ? { ...company, name: bdUnit } : company;
+
+    const bdWorkEntries = p
+      ? workEntries.filter(w => w.employeeId === p.employeeId && inRange(w.date, bdFrom, bdTo))
+      : periodWork;
+    const bdSummary = p
+      ? Object.values(
+          bdWorkEntries.reduce((acc, w) => {
+            const wt = workTypes.find(x => x.id === w.workTypeId) || defaultWorkTypes.find(x => x.id === w.workTypeId);
+            const name = wt ? `${workTypeCode(wt)} - ${wt.name}` : w.workTypeId;
+            const rate = w.rateSnapshot ?? wt?.rate ?? 0;
+            const cur = acc[name] || { name, qty: 0, amount: 0 };
+            cur.qty += w.quantity;
+            cur.amount += w.quantity * rate;
+            acc[name] = cur;
+            return acc;
+          }, {} as Record<string, { name: string; qty: number; amount: number }>),
+        )
+      : summary;
+    const bdOtEntries = p
+      ? overtimeEntries.filter(ot => ot.employeeId === p.employeeId && inRange(ot.date, bdFrom, bdTo))
+      : [];
+    const bdOtHours = p ? (p.otHours ?? bdOtEntries.reduce((s, o) => s + o.hours, 0)) : otHoursTotal;
+    const bdOtAmount = p ? (p.otAmount ?? bdOtEntries.reduce((s, o) => s + o.amount, 0)) : otAmountTotal;
+    const bdProduction = p ? p.pieces : totalProduction;
+    const bdTotalWork = p ? p.gross : totalWork;
+    const bdRecover = p ? p.recover : safeRecover;
+    const bdRoundOff = p ? (p.roundOffAdjustment ?? 0) : roundOffAdjustment;
+    const bdNetPayable = p ? p.netPayable : netPayable;
+    const bdClosingAdv = p ? p.closingAdvance : closingAdvance;
+
+    const bdAttDays = p
+      ? (attendance || []).filter(a => a.employeeId === p.employeeId && inRange(a.date, bdFrom, bdTo) && (a.status === 'Present' || a.status === 'Half Day')).map(a => a.date).sort()
+      : [];
+    const bdWorkDates = [...new Set(bdWorkEntries.map(w => w.date))].sort();
+    const bdDaysList = p ? (bdAttDays.length > 0 ? bdAttDays : bdWorkDates) : [];
+    const bdDailyBreakdown = p
+      ? bdDaysList.map(d => {
+          const dayRows = bdWorkEntries.filter(w => w.date === d);
+          const dayQty = dayRows.reduce((a, b) => a + b.quantity, 0);
+          const dayAmount = dayRows.reduce((a, b) => {
+            const wt = workTypes.find(x => x.id === b.workTypeId) || defaultWorkTypes.find(x => x.id === b.workTypeId);
+            return a + b.quantity * (b.rateSnapshot ?? wt?.rate ?? 0);
+          }, 0);
+          const parts = d.split('-');
+          const dLabel = parts.length === 3 ? `${parts[2]}-${parts[1]}-${parts[0]}` : d;
+          const typeBreakdown = dayRows.map(w => {
+            const wt = workTypes.find(x => x.id === w.workTypeId) || defaultWorkTypes.find(x => x.id === w.workTypeId);
+            return `${wt ? workTypeCode(wt) : w.workTypeId}-${w.quantity} pcs`;
+          });
+          return { date: d, displayDate: dLabel, qty: dayQty, amount: dayAmount, typeBreakdown };
+        }).filter(day => day.qty > 0)
+      : dailyProductionBreakdown;
+    const bdWorkedDays = p ? (p.workedDays ?? bdDailyBreakdown.length) : workedDaysCount;
+
+    return (
+      <div className="tax-doc salary-doc">
+        <SalaryPrintHeader company={bdCompany}/>
+        <h1 style={{textAlign:'center',fontSize:'1.1em',fontWeight:800,letterSpacing:1,margin:'8px 0 12px',textTransform:'uppercase'}}>WORK BREAKDOWN &amp; SALARY SLIP</h1>
+        <table style={{width:'100%',borderCollapse:'collapse',marginBottom:10,border:'1.5px solid #222'}}>
+          <tbody>
             <tr>
-              <td style={{border:'1px solid #e2e8f0',padding:'7px 10px',textAlign:'center',fontSize:13}}>1</td>
-              <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',fontWeight:600,fontSize:13}}>Daily Wage ({money(dailyWageRate)} / day × {workedDaysCount} {workedDaysCount===1?'day':'days'})</td>
-              <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'center',fontSize:13}}>{workedDaysCount} {workedDaysCount===1?'day':'days'} × {money(dailyWageRate)}</td>
-              <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'right',fontSize:13}}>Rs. {dailyWageRate*workedDaysCount}</td>
+              <td style={{border:'1px solid #bbb',padding:'7px 12px',width:'20%'}}>
+                <div style={{fontSize:11,color:'#555',fontWeight:600}}>Slip No</div>
+                <div style={{fontWeight:700,fontSize:13}}>{bdSlipNo}</div>
+              </td>
+              <td style={{border:'1px solid #bbb',padding:'7px 12px',width:'35%'}}>
+                <div style={{fontSize:11,color:'#555',fontWeight:600}}>Pay Period</div>
+                <div style={{fontWeight:700,fontSize:13}}>{displayDate(bdFrom)} to {displayDate(bdTo)}</div>
+              </td>
+              <td style={{border:'1px solid #bbb',padding:'7px 12px',width:'22%'}}>
+                <div style={{fontSize:11,color:'#555',fontWeight:600}}>Worked Days</div>
+                <div style={{fontWeight:700,fontSize:13}}>{bdWorkedDays} Days</div>
+              </td>
+              <td style={{border:'1px solid #bbb',padding:'7px 12px',width:'23%'}}>
+                <div style={{fontSize:11,color:'#555',fontWeight:600}}>Total Pieces</div>
+                <div style={{fontWeight:700,fontSize:13}}>{bdProduction} pcs</div>
+              </td>
             </tr>
-          )}
-
-          {salaryType==='Fixed Monthly'&&(
+          </tbody>
+        </table>
+        <table style={{width:'100%',borderCollapse:'collapse',marginBottom:10,border:'1.5px solid #222'}}>
+          <thead>
             <tr>
-              <td style={{border:'1px solid #e2e8f0',padding:'7px 10px',textAlign:'center',fontSize:13}}>1</td>
-              <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',fontWeight:600,fontSize:13}}>Fixed Monthly Salary{leaveDeductionAmount>0?` (less ${money(leaveDeductionAmount)} leave deduction)`:''}</td>
-              <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'center',fontSize:13}}>{workedDaysCount} {workedDaysCount===1?'day':'days'}</td>
-              <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'right',fontSize:13}}>Rs. {Math.max(0,fixedMonthlySalary-leaveDeductionAmount)}</td>
+              <th style={{border:'1px solid #1d4ed8',padding:'6px 12px',background:'#1d4ed8',color:'#ffffff',textAlign:'left',fontSize:12,fontWeight:700,width:'50%'}}>EMPLOYEE DETAILS</th>
+              <th style={{border:'1px solid #1d4ed8',padding:'6px 12px',background:'#1d4ed8',color:'#ffffff',textAlign:'left',fontSize:12,fontWeight:700,width:'50%'}}>PAYMENT SUMMARY</th>
             </tr>
-          )}
-
-          {summary.map((row, i) => (
-
-            <tr key={i}>
-
-              <td style={{border:'1px solid #e2e8f0',padding:'7px 10px',textAlign:'center',fontSize:13}}>{i + 1 + (salaryType==='Piece Rate'?0:1)}</td>
-
-              <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',fontWeight:600,fontSize:13}}>{row.name}</td>
-
-              <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'center',fontSize:13}}>{row.qty} pcs</td>
-
-              <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'right',fontSize:13}}>Rs. {row.amount}</td>
-
-            </tr>
-
-          ))}
-
-          {otAmountTotal > 0 && (
+          </thead>
+          <tbody>
             <tr>
-              <td style={{border:'1px solid #e2e8f0',padding:'7px 10px',textAlign:'center',fontSize:13}}>{summary.length + 1 + (salaryType==='Piece Rate'?0:1)}</td>
-              <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',fontWeight:600,fontSize:13}}>Overtime (OT)</td>
-              <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'center',fontSize:13}}>{otHoursTotal} hrs</td>
-              <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'right',fontSize:13}}>Rs. {otAmountTotal}</td>
+              <td style={{border:'1px solid #bbb',padding:'10px 12px',verticalAlign:'top',fontSize:13}}>
+                <div style={{fontWeight:700,marginBottom:4}}>{targetEmp.name}</div>
+                <div>Employee ID: {targetEmp.id}</div>
+                <div>Category / Role: {targetEmp.type}</div>
+                <div>Salary Type: {bdSt}{bdSt==='Daily Wage'?` (${money(bdDailyRate)}/day)`:bdSt==='Fixed Monthly'?` (${money(bdMonthlySalary)}/month)`:''}</div>
+                <div>Mobile: {targetEmp.mobile||'-'}</div>
+              </td>
+              <td style={{border:'1px solid #bbb',padding:'10px 12px',verticalAlign:'top',fontSize:13}}>
+                <div>Gross work earnings: <strong style={{color:'#1e3a8a'}}>{money(bdTotalWork)}</strong></div>
+                <div>Advance recovered: <strong>{money(bdRecover)}</strong></div>
+                <div>Round Off: <strong>{money(bdRoundOff)}</strong></div>
+                <div>Net payable: <strong style={{color:'#15803d',fontSize:14}}>{money(bdNetPayable)}</strong></div>
+                <div>Closing advance balance: <strong>{money(bdClosingAdv)}</strong></div>
+              </td>
             </tr>
-          )}
-
-          {!summary.length && !otAmountTotal && salaryType==='Piece Rate' && (
-
-            <tr><td colSpan={4} style={{border:'1px solid #e2e8f0',padding:'12px',textAlign:'center',color:'#64748b'}}>No work entries found for this period.</td></tr>
-
-          )}
-
-          <tr style={{background:'#f0fdf4'}}>
-
-            <td colSpan={2} style={{border:'1px solid #bbb',padding:'8px 12px',textAlign:'right',fontWeight:700,fontSize:13}}>Total Work Operations:</td>
-
-            <td style={{border:'1px solid #bbb',padding:'8px 12px',textAlign:'center',fontWeight:700,fontSize:13}}>{salaryType==='Daily Wage'?`${workedDaysCount} days × ${money(dailyWageRate)}`:salaryType==='Fixed Monthly'?`${workedDaysCount} days`:`${totalProduction} pcs`}{otHoursTotal > 0 ? ` + ${otHoursTotal} OT hrs` : ''}</td>
-
-            <td style={{border:'1px solid #bbb',padding:'8px 12px',textAlign:'right',fontWeight:700,fontSize:13,color:'#15803d'}}>Rs. {totalWork}</td>
-
-          </tr>
-
-        </tbody>
-
-      </table>
-
-
-
-      {/* DAILY WORK ACTIVITY */}
-
-      {dailyProductionBreakdown.length > 0 && (
-
-        <div className="salary-daily-activity">
-
-          <div className="salary-daily-title">
-
-            Daily Work Activity ({workedDaysCount} {workedDaysCount === 1 ? 'Day' : 'Days'} Worked):
-
-          </div>
-
-          <div className="salary-daily-grid">
-
-            {dailyProductionBreakdown.map(day => (
-
-              <div key={day.date} className="salary-daily-card">
-
-                <div className="salary-daily-heading">
-
-                  <strong>{day.displayDate}</strong>
-
-                  <strong className="salary-daily-amount">{money(day.amount)}</strong>
-
-                </div>
-
-                <div className="salary-daily-qty">{day.qty} pcs</div>
-
-                {day.typeBreakdown.length > 0 && (
-
-                  <div className="salary-daily-details">
-
-                    {day.typeBreakdown.map((entry, index) => <span key={index}>{entry}</span>)}
-
-                  </div>
-
-                )}
-
-              </div>
-
+          </tbody>
+        </table>
+        <table style={{width:'100%',borderCollapse:'collapse',marginBottom:0,border:'1.5px solid #222'}}>
+          <thead>
+            <tr>
+              <th style={{border:'1px solid #1d4ed8',padding:'7px 10px',background:'#1d4ed8',color:'#ffffff',textAlign:'center',width:'8%',fontSize:12}}>SL</th>
+              <th style={{border:'1px solid #1d4ed8',padding:'7px 12px',background:'#1d4ed8',color:'#ffffff',textAlign:'left',fontSize:12}}>WORK OPERATION / STITCH TYPE</th>
+              <th style={{border:'1px solid #1d4ed8',padding:'7px 12px',background:'#1d4ed8',color:'#ffffff',textAlign:'center',width:'18%',fontSize:12}}>QTY (PCS)</th>
+              <th style={{border:'1px solid #1d4ed8',padding:'7px 12px',background:'#1d4ed8',color:'#ffffff',textAlign:'right',width:'18%',fontSize:12}}>AMOUNT</th>
+            </tr>
+          </thead>
+          <tbody>
+            {bdSt==='Daily Wage'&&(
+              <tr>
+                <td style={{border:'1px solid #e2e8f0',padding:'7px 10px',textAlign:'center',fontSize:13}}>1</td>
+                <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',fontWeight:600,fontSize:13}}>Daily Wage ({money(bdDailyRate)} / day × {bdWorkedDays} {bdWorkedDays===1?'day':'days'})</td>
+                <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'center',fontSize:13}}>{bdWorkedDays} {bdWorkedDays===1?'day':'days'} × {money(bdDailyRate)}</td>
+                <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'right',fontSize:13}}>{money(bdDailyRate*bdWorkedDays)}</td>
+              </tr>
+            )}
+            {bdSt==='Fixed Monthly'&&(
+              <tr>
+                <td style={{border:'1px solid #e2e8f0',padding:'7px 10px',textAlign:'center',fontSize:13}}>1</td>
+                <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',fontWeight:600,fontSize:13}}>Fixed Monthly Salary{bdLeaveDeduct>0?` (less ${money(bdLeaveDeduct)} leave deduction)`:''}</td>
+                <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'center',fontSize:13}}>{bdWorkedDays} {bdWorkedDays===1?'day':'days'}</td>
+                <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'right',fontSize:13}}>{money(Math.max(0,bdMonthlySalary-bdLeaveDeduct))}</td>
+              </tr>
+            )}
+            {bdSummary.map((row, i) => (
+              <tr key={i}>
+                <td style={{border:'1px solid #e2e8f0',padding:'7px 10px',textAlign:'center',fontSize:13}}>{i + 1 + (bdSt==='Piece Rate'?0:1)}</td>
+                <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',fontWeight:600,fontSize:13}}>{row.name}</td>
+                <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'center',fontSize:13}}>{row.qty} pcs</td>
+                <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'right',fontSize:13}}>{money(row.amount)}</td>
+              </tr>
             ))}
-
+            {bdOtAmount > 0 && (
+              <tr>
+                <td style={{border:'1px solid #e2e8f0',padding:'7px 10px',textAlign:'center',fontSize:13}}>{bdSummary.length + 1 + (bdSt==='Piece Rate'?0:1)}</td>
+                <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',fontWeight:600,fontSize:13}}>Overtime (OT)</td>
+                <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'center',fontSize:13}}>{bdOtHours} hrs</td>
+                <td style={{border:'1px solid #e2e8f0',padding:'7px 12px',textAlign:'right',fontSize:13}}>{money(bdOtAmount)}</td>
+              </tr>
+            )}
+            {!bdSummary.length && !bdOtAmount && bdSt==='Piece Rate' && (
+              <tr><td colSpan={4} style={{border:'1px solid #e2e8f0',padding:'12px',textAlign:'center',color:'#64748b'}}>No work entries found for this period.</td></tr>
+            )}
+            <tr style={{background:'#f0fdf4'}}>
+              <td colSpan={2} style={{border:'1px solid #bbb',padding:'8px 12px',textAlign:'right',fontWeight:700,fontSize:13}}>Total Work Operations:</td>
+              <td style={{border:'1px solid #bbb',padding:'8px 12px',textAlign:'center',fontWeight:700,fontSize:13}}>{bdSt==='Daily Wage'?`${bdWorkedDays} days × ${money(bdDailyRate)}`:bdSt==='Fixed Monthly'?`${bdWorkedDays} days`:`${bdProduction} pcs`}{bdOtHours > 0 ? ` + ${bdOtHours} OT hrs` : ''}</td>
+              <td style={{border:'1px solid #bbb',padding:'8px 12px',textAlign:'right',fontWeight:700,fontSize:13,color:'#15803d'}}>{money(bdTotalWork)}</td>
+            </tr>
+          </tbody>
+        </table>
+        {bdDailyBreakdown.length > 0 && (
+          <div className="salary-daily-activity">
+            <div className="salary-daily-title">Daily Work Activity ({bdWorkedDays} {bdWorkedDays === 1 ? 'Day' : 'Days'} Worked):</div>
+            <div className="salary-daily-grid">
+              {bdDailyBreakdown.map(day => (
+                <div key={day.date} className="salary-daily-card">
+                  <div className="salary-daily-heading">
+                    <strong>{day.displayDate}</strong>
+                    <strong className="salary-daily-amount">{money(day.amount)}</strong>
+                  </div>
+                  <div className="salary-daily-qty">{day.qty} pcs</div>
+                  {day.typeBreakdown.length > 0 && (
+                    <div className="salary-daily-details">
+                      {day.typeBreakdown.map((entry, index) => <span key={index}>{entry}</span>)}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
-
+        )}
+        <table style={{width:'100%',borderCollapse:'collapse',marginTop:10,border:'1.5px solid #222'}}>
+          <tbody>
+            <tr>
+              <td style={{border:'1px solid #bbb',padding:'10px 16px',width:'50%'}}>
+                <div style={{fontSize:12,color:'#555'}}>Total gross work amount</div>
+                <div style={{fontWeight:800,fontSize:16,marginTop:4}}>{money(bdTotalWork)}</div>
+              </td>
+              <td style={{border:'1px solid #bbb',padding:'10px 16px',width:'50%'}}>
+                <div style={{fontSize:12,color:'#555'}}>Net salary payable</div>
+                <div style={{fontWeight:800,fontSize:16,marginTop:4,color:'#15803d'}}>{money(bdNetPayable)}</div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <div className="doc-footer salary-footer" style={{marginTop:10}}>
+          <div><h3>Authorised Signatory</h3><span>{bdCompany.name||'Garment Production ERP'}</span></div>
+          <div><h3>Employee Signature</h3></div>
         </div>
-
-      )}
-
-
-
-      {/* Footer totals */}
-
-      <table style={{width:'100%',borderCollapse:'collapse',marginTop:10,border:'1.5px solid #222'}}>
-
-        <tbody>
-
-          <tr>
-
-            <td style={{border:'1px solid #bbb',padding:'10px 16px',width:'50%'}}>
-
-              <div style={{fontSize:12,color:'#555'}}>Total gross work amount</div>
-
-              <div style={{fontWeight:800,fontSize:16,marginTop:4}}>Rs. {totalWork}</div>
-
-            </td>
-
-            <td style={{border:'1px solid #bbb',padding:'10px 16px',width:'50%'}}>
-
-              <div style={{fontSize:12,color:'#555'}}>Net salary payable</div>
-
-              <div style={{fontWeight:800,fontSize:16,marginTop:4,color:'#15803d'}}>Rs. {netPayable}</div>
-
-            </td>
-
-          </tr>
-
-        </tbody>
-
-      </table>
-
-
-
-      <div className="doc-footer salary-footer" style={{marginTop:10}}>
-
-        <div><h3>Authorised Signatory</h3><span>{company.name||'Garment Production ERP'}</span></div>
-
-        <div><h3>Employee Signature</h3></div>
-
+        <SalaryPrintFooter/>
       </div>
-
-      <SalaryPrintFooter/>
-
-    </div>
-
-  );
+    );
+  };
+  const workBreakdownDoc = buildWorkBreakdownDoc();
 
   const filteredSalaryHistory = useMemo(() => {
 
-    return salaryHistory.filter(s => (!employeeId || s.employeeId === employeeId) && matchesUnit(s.employeeId, s.unit) && matchesSalaryType(s.employeeId) && typeof s.gross === 'number');
+    return salaryHistory.filter(s => {
+      if (employeeId && s.employeeId !== employeeId) return false;
+      if (!matchesUnit(s.employeeId, s.unit)) return false;
+      if (salaryTypeFilter !== 'All') {
+        const slipSalaryType = s.salaryType ? normalizeSalaryType(s.salaryType) : normalizeSalaryType(employees.find(e => e.id === s.employeeId)?.salaryType);
+        if (slipSalaryType !== salaryTypeFilter) return false;
+      }
+      return typeof s.gross === 'number';
+    });
 
-  }, [salaryHistory, employeeId, multiUnit, garmentUnitFilter, employees]);
+  }, [salaryHistory, employeeId, multiUnit, garmentUnitFilter, salaryTypeFilter, employees]);
 
 
 
@@ -1588,7 +1527,68 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
     </div>}
 
-    {lastGeneratedSalary&&<div className="salary-success" style={{display:'flex',flexWrap:'wrap',gap:10,alignItems:'center'}}><span>Salary slip {lastGeneratedSalary.id} generated — {money(lastGeneratedSalary.netPayable)}.</span><SalarySmsAction payment={lastGeneratedSalary} name={employees.find(e=>e.id===lastGeneratedSalary.employeeId)?.name||lastGeneratedSalary.employeeId} phone={employees.find(e=>e.id===lastGeneratedSalary.employeeId)?.mobile} companyName={company.name}/><button type="button" className="outline" onClick={()=>setViewHistory(lastGeneratedSalary)}>View / Print Slip</button><button type="button" className="outline" onClick={()=>setLastGeneratedSalary(null)}>Close</button></div>}
+    {lastGeneratedSalary&&createPortal(
+      <div className="stock-modal-overlay bom-modal-overlay" onClick={()=>setLastGeneratedSalary(null)}>
+        <div
+          className="stock-modal entry-modal"
+          role="dialog"
+          aria-modal="true"
+          style={{
+            maxWidth: 460,
+            padding: '22px 24px',
+            borderRadius: 14,
+            background: '#ffffff',
+            boxShadow: '0 20px 50px rgba(15, 23, 42, 0.25)',
+            border: '1px solid #e2e8f0',
+          }}
+          onClick={e=>e.stopPropagation()}
+        >
+          <div style={{display:'flex',alignItems:'flex-start',gap:12,marginBottom:14}}>
+            <div style={{width:42,height:42,borderRadius:10,background:'#ecfdf5',color:'#059669',display:'grid',placeItems:'center',flexShrink:0}}>
+              <CheckCircle2 size={22}/>
+            </div>
+            <div>
+              <h3 style={{margin:0,fontSize:17,fontWeight:700,color:'#0f172a'}}>Salary Slip Generated</h3>
+              <p style={{margin:'4px 0 0',fontSize:13,color:'#475569'}}>
+                Slip <strong>{lastGeneratedSalary.id}</strong> for <strong>{employees.find(e=>e.id===lastGeneratedSalary.employeeId)?.name||lastGeneratedSalary.employeeId}</strong>
+              </p>
+            </div>
+          </div>
+
+          <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10,background:'#f8fafc',border:'1px solid #e2e8f0',borderRadius:10,padding:'12px 14px',marginBottom:18,fontSize:12.5}}>
+            <div>
+              <span style={{color:'#64748b',display:'block',fontSize:11,fontWeight:600}}>PERIOD</span>
+              <strong>{displayDate(lastGeneratedSalary.from)} to {displayDate(lastGeneratedSalary.to)}</strong>
+            </div>
+            <div style={{textAlign:'right'}}>
+              <span style={{color:'#64748b',display:'block',fontSize:11,fontWeight:600}}>NET PAID</span>
+              <strong style={{fontSize:16,color:'#059669'}}>{money(lastGeneratedSalary.netPayable)}</strong>
+            </div>
+          </div>
+
+          <div style={{display:'flex',justifyContent:'flex-end',gap:8,flexWrap:'wrap'}}>
+            <SalarySmsAction
+              payment={lastGeneratedSalary}
+              name={employees.find(e=>e.id===lastGeneratedSalary.employeeId)?.name||lastGeneratedSalary.employeeId}
+              phone={employees.find(e=>e.id===lastGeneratedSalary.employeeId)?.mobile}
+              companyName={company.name}
+            />
+            <button
+              type="button"
+              className="primary"
+              style={{margin:0}}
+              onClick={()=>{const slip=lastGeneratedSalary;setLastGeneratedSalary(null);setViewHistory(slip);}}
+            >
+              <Printer size={15}/> View / Print Slip
+            </button>
+            <button type="button" className="outline" style={{margin:0}} onClick={()=>setLastGeneratedSalary(null)}>
+              Close
+            </button>
+          </div>
+        </div>
+      </div>,
+      document.body
+    )}
 
     {wageTab==='work'&&<div className="inventory-line-tabs work-entry-tabs" role="tablist" aria-label="Work entry views">
       <button type="button" role="tab" aria-selected={workSubTab==='entry'} className={workSubTab==='entry'?'active':''} onClick={()=>setWorkSubTab('entry')}>Daily work entry</button>
@@ -1640,7 +1640,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
       {((wageTab==='work'&&workSubTab==='overtime')||wageTab==='advance'||(wageTab==='salary'&&salarySubTab==='individual'))&&<div style={{display:'flex',flexWrap:'wrap',gap:10,alignItems:'flex-end',justifyContent:'flex-end',width:'100%'}}>
         {wageTab==='work'&&workSubTab==='overtime'&&<button type="button" className="primary" style={{margin:0}} onClick={()=>{setOtError(null);setOtModalRows([{key:crypto.randomUUID(),date:new Date().toISOString().slice(0,10),employeeId:employeeId||'',hours:0,hourlyRate:employeeId?defaultOtRateFor(employeeId):0,remarks:''}]);}}><Plus size={16}/> Add Overtime (OT)</button>}
         {wageTab==='advance'&&<button className="primary" style={{margin:0}} onClick={()=>openAdvance()}><Plus size={16}/> Advance Payment</button>}
-        {wageTab==="salary"&&salarySubTab==="individual"&&<>{salaryType==='Fixed Monthly'&&<><label>Leave / Absent Days<input type="number" min="0" style={{width:'90px'}} value={leaveDays} onChange={e=>setLeaveDays(Number(e.target.value))}/></label><label>Leave Deduction Option<select value={leaveDeductionMode} onChange={e=>setLeaveDeductionMode(e.target.value as LeaveDeductionMode)}><option value="None">No Deduction (Full Pay)</option><option value="Auto">Automatic (Sal / 30 per day)</option><option value="Manual">Manual Deduction Entry</option></select></label>{leaveDeductionMode==='Manual'&&<label>Deduct Amount (Rs.)<input type="number" min="0" style={{width:'110px'}} value={manualDeduction} onChange={e=>setManualDeduction(Number(e.target.value))}/></label>}</>}<label>Recover this month<input type="number" min="0" value={recover} onChange={e=>setRecover(Number(e.target.value))}/></label><label>Round Off (Rs.)<input type="number" min="0" step="0.01" value={roundOffAdjustment} onChange={e=>setRoundOffAdjustment(Math.max(0,Number(e.target.value)||0))}/></label><label>Payment mode<select value={mode} onChange={e=>setMode(e.target.value as "Cash"|"UPI"|"Bank")}><option>Cash</option><option>UPI</option><option>Bank</option></select></label><div style={{ marginLeft: 'auto', display: 'flex', gap: '8px', alignItems: 'center', flexShrink: 0 }}><button type="button" className="primary" style={{ margin: 0, whiteSpace: 'nowrap' }} onClick={()=>setShowWorkBreakdown(v=>!v)}><Calculator size={16}/> Calculate salary</button><button type="button" className={payModalOpen||showSalaryPayment ? "primary" : "outline"} style={{ margin: 0, whiteSpace: 'nowrap' }} onClick={()=>{if(!employeeId){return;}openPayModal();}} title="Open Salary payment popup"><ReceiptText size={16}/> Salary payment screen</button></div></>}
+        {wageTab==="salary"&&salarySubTab==="individual"&&<>{salaryType==='Daily Wage'&&<label>Worked / Attendance Days<div style={{display:'flex',alignItems:'center',gap:6}}><input type="number" min="0" max="31" step="0.5" style={{width:'88px'}} value={workedDaysCount} onChange={e=>setDailyWorkedDaysOverride(Math.max(0,Number(e.target.value)||0))}/>{dailyWorkedDaysOverride!==null&&<button type="button" className="outline mini-action" title={`Reset to Attendance (${autoWorkedDaysCount}d)`} onClick={()=>setDailyWorkedDaysOverride(null)}>↺ {autoWorkedDaysCount}d</button>}</div></label>}{salaryType==='Fixed Monthly'&&<><label>Count By<select value={fixedCountMode} onChange={e=>{const next=e.target.value as 'absent'|'present';setFixedCountMode(next);if(next==='present'&&leaveDeductionMode==='None'){setLeaveDeductionMode('Auto');}}}><option value="absent">Absent Days</option><option value="present">Present Days</option></select></label>{fixedCountMode==='absent'?<label>Leave / Absent Days<input type="number" min="0" step="0.5" style={{width:'90px'}} value={leaveDays} onChange={e=>setLeaveDays(Math.max(0,Number(e.target.value)||0))}/></label>:<label>Present Days (/30)<input type="number" min="0" max="31" step="0.5" style={{width:'90px'}} value={Math.max(0,30-leaveDays)} onChange={e=>{const p=Math.max(0,Math.min(30,Number(e.target.value)||0));setLeaveDays(Math.max(0,30-p));setLeaveDeductionMode('Auto');}}/></label>}<label>Leave Deduction Option<select value={leaveDeductionMode} onChange={e=>setLeaveDeductionMode(e.target.value as LeaveDeductionMode)}><option value="None">No Deduction (Full Pay)</option><option value="Auto">Automatic (Sal / 30 per day)</option><option value="Manual">Manual Deduction Entry</option></select></label>{leaveDeductionMode==='Manual'&&<label>Deduct Amount (Rs.)<input type="number" min="0" style={{width:'110px'}} value={manualDeduction} onChange={e=>setManualDeduction(Number(e.target.value))}/></label>}</>}<label>Recover this month<input type="number" min="0" value={recover} onChange={e=>setRecover(Number(e.target.value))}/></label><label>Round Off (Rs.)<input type="number" min="0" step="0.01" value={roundOffAdjustment} onChange={e=>setRoundOffAdjustment(Math.max(0,Number(e.target.value)||0))}/></label><label>Payment mode<select value={mode} onChange={e=>setMode(e.target.value as "Cash"|"UPI"|"Bank")}><option>Cash</option><option>UPI</option><option>Bank</option></select></label><div style={{ marginLeft: 'auto', display: 'flex', gap: '8px', alignItems: 'center', flexShrink: 0 }}><button type="button" className="primary" style={{ margin: 0, whiteSpace: 'nowrap' }} onClick={()=>setShowWorkBreakdown(v=>!v)}><Calculator size={16}/> Calculate salary</button><button type="button" className={payModalOpen||showSalaryPayment ? "primary" : "outline"} style={{ margin: 0, whiteSpace: 'nowrap' }} onClick={()=>{if(!employeeId){return;}openPayModal();}} title="Open Salary payment popup"><ReceiptText size={16}/> Salary payment screen</button></div></>}
       </div>}
     </div>}
 
@@ -1672,12 +1672,77 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
     />}
 
     {wageTab==='work'&&workSubTab==='entry'&&(()=>{
+      const modeToggle=(
+        <div className="all-staff-mode-switch" role="group" aria-label="Work entry mode">
+          <button type="button" className={workEntryMode==='grid'?'active':''} onClick={()=>{setWorkEntryMode('grid');setWorkLinkMessage('');}}>All Staff Grid</button>
+          <button type="button" className={workEntryMode==='single'?'active':''} onClick={()=>{setWorkEntryMode('single');setWorkLinkMessage('');}}>Single Staff</button>
+        </div>
+      );
+
+      if(workEntryMode==='grid'){
+        return <AllStaffWorkEntryGrid
+          employees={activeStaff}
+          workTypes={activeWorkTypes}
+          workEntries={workEntries}
+          paidSlipForEntry={paidSlipForEntry}
+          workTypeCode={workTypeCode}
+          money={money}
+          modeToggle={modeToggle}
+          errorMessage={workLinkMessage}
+          unitFilterNode={multiUnit&&!activeUnit?<label className="all-staff-field"><span>Garment Unit</span><select value={garmentUnitFilter} onChange={e=>setGarmentUnitFilter(e.target.value)}><option value="All">All Units</option>{unitSettings.units.map(u=><option key={u} value={u}>{u}</option>)}<option value="__unassigned__">Unassigned</option></select></label>:undefined}
+          onSaveBatch={(batchDate,rows)=>{
+            const newEntries:WorkEntry[]=[];
+            const savedDetails:{workType:string;qty:number;rate:number;amount:number;remarks:string}[]=[];
+            const savedStaffNames:string[]=[];
+            for(const row of rows){
+              const empName=activeStaff.find(e=>e.id===row.employeeId)?.name||row.employeeId;
+              const wt=activeWorkTypes.find(w=>w.id===row.workTypeId);
+              const rate=wt?.rate||0;
+              savedStaffNames.push(empName);
+              newEntries.push({id:'',date:batchDate,employeeId:row.employeeId,workTypeId:row.workTypeId,quantity:row.quantity,remarks:'',rateSnapshot:rate});
+              savedDetails.push({workType:`${empName} · ${wt?`${workTypeCode(wt)} - ${wt.name}`:row.workTypeId}`,qty:row.quantity,rate,amount:rate*row.quantity,remarks:'-'});
+            }
+            if(newEntries.length){
+              setWorkEntries(current=>{
+                let next=[...current];
+                for(const item of [...newEntries].reverse()){
+                  next=[{...item,id:nextEntryId(next,'DW')},...next];
+                }
+                return next;
+              });
+              const uniqueNames=Array.from(new Set(savedStaffNames));
+              setWorkLinkMessage('');
+              setWorkSavedPopup({
+                date:batchDate,
+                employeeName:uniqueNames.length===1?uniqueNames[0]:`${uniqueNames.length} Staff (${uniqueNames.join(', ')})`,
+                rows:savedDetails,
+              });
+            }
+            return true;
+          }}
+        />;
+      }
+
       const updateCard=(cardKey:string,patch:Partial<StaffWorkCardDraft>)=>setStaffWorkCards(cards=>cards.map(c=>c.key===cardKey?{...c,...patch}:c));
       const updateCardRow=(cardKey:string,rowKey:string,patch:Partial<WorkRowDraft>)=>setStaffWorkCards(cards=>cards.map(c=>c.key===cardKey?{...c,rows:c.rows.map(r=>r.key===rowKey?{...r,...patch}:r)}:c));
       const addCardRow=(cardKey:string)=>setStaffWorkCards(cards=>cards.map(c=>c.key===cardKey?{...c,rows:[...c.rows,emptyWorkRow()]}:c));
       const removeCardRow=(cardKey:string,rowKey:string)=>setStaffWorkCards(cards=>cards.map(c=>c.key===cardKey?{...c,rows:c.rows.filter(r=>r.key!==rowKey)}:c));
       const addStaffCard=()=>setStaffWorkCards(cards=>[...cards,emptyStaffWorkCard(cards[cards.length-1]?.date)]);
-      const addSameStaffCard=()=>setStaffWorkCards(cards=>{const last=cards[cards.length-1];return [...cards,{...emptyStaffWorkCard(last?.date),employeeId:last?.employeeId||''}];});
+      const nextCardDate=(baseDate?:string)=>{
+        const base=baseDate||new Date().toISOString().slice(0,10);
+        const [y,m,d]=base.split('-').map(Number);
+        return (y&&m&&d)?new Date(Date.UTC(y,m-1,d+1)).toISOString().slice(0,10):base;
+      };
+      const addSameStaffCard=()=>setStaffWorkCards(cards=>{
+        const last=cards[cards.length-1];
+        return [...cards,{...emptyStaffWorkCard(nextCardDate(last?.date)),employeeId:last?.employeeId||''}];
+      });
+      const addNextDayCard=()=>setStaffWorkCards(cards=>{
+        const last=cards[cards.length-1];
+        const nextDate=nextCardDate(last?.date);
+        const copiedRows=last?.rows?.length?last.rows.map(r=>({key:crypto.randomUUID(),workTypeId:r.workTypeId,quantity:0,remarks:''})):[emptyWorkRow()];
+        return [...cards,{key:crypto.randomUUID(),date:nextDate,employeeId:last?.employeeId||'',jobId:'',operationId:'',rows:copiedRows,otDraft:null}];
+      });
       const removeStaffCard=(cardKey:string)=>setStaffWorkCards(cards=>cards.length>1?cards.filter(c=>c.key!==cardKey):cards);
 
       let grandQty=0;
@@ -1722,8 +1787,10 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
                 if(res.employeeId)setEmployeeId(res.employeeId);
               }}
             />
+            <button type="button" className="outline" onClick={addNextDayCard}><Plus size={15}/> Add Next Day</button>
             <button type="button" className="outline" onClick={addSameStaffCard}><Plus size={15}/> Add Same Staff</button>
             <button type="button" className="outline" onClick={addStaffCard}><Plus size={15}/> Add Another Staff</button>
+            {modeToggle}
           </div>
         </div>
         {workLinkMessage&&<p className="stock-form-error" role="alert">{workLinkMessage}</p>}
@@ -1752,7 +1819,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
               <div style={{padding:'12px 14px',display:'grid',gap:10}}>
                 <div className="compact-work-meta">
                   <label>Date<input type="date" value={card.date} onChange={e=>updateCard(card.key,{date:e.target.value})}/></label>
-                  <label>Employee<select value={card.employeeId} onChange={e=>{const id=e.target.value;updateCard(card.key,{employeeId:id,...(card.otDraft?{otDraft:{...card.otDraft,hourlyRate:defaultOtRateFor(id)}}:{})});if(cardIdx===0&&id)setEmployeeId(id);}}><option value="">Select employee</option>{entryStaffOptions.map(e=><option value={e.id} key={e.id}>{e.name}</option>)}</select></label>
+                  <label>Employee<select value={card.employeeId} onChange={e=>{const id=e.target.value;const lastWt=id?workEntries.find(w=>w.employeeId===id&&activeWorkTypes.some(wt=>wt.id===w.workTypeId))?.workTypeId:'';const nextRows=lastWt&&card.rows.length>0&&!card.rows[0].workTypeId?card.rows.map((r,i)=>i===0?{...r,workTypeId:lastWt}:r):card.rows;updateCard(card.key,{employeeId:id,rows:nextRows,...(card.otDraft?{otDraft:{...card.otDraft,hourlyRate:defaultOtRateFor(id)}}:{})});if(cardIdx===0&&id)setEmployeeId(id);}}><option value="">Select employee</option>{entryStaffOptions.map(e=><option value={e.id} key={e.id}>{e.name}</option>)}</select></label>
                 </div>
 
                 {jobWork&&jobWork.jobs.some(job=>jobStatus(job)!=='Completed'&&(!multiUnit||!activeUnit||(activeUnit==='__common__'?!job.garmentUnit:job.garmentUnit===activeUnit)))&&<div className="work-job-fields" style={{margin:0}}><label>Job Card (optional)<select value={card.jobId} onChange={e=>{updateCard(card.key,{jobId:e.target.value,operationId:''});setWorkLinkMessage('')}}><option value="">General work</option>{jobWork.jobs.filter(job=>jobStatus(job)!=='Completed'&&(!multiUnit||!activeUnit||(activeUnit==='__common__'?!job.garmentUnit:job.garmentUnit===activeUnit))).map(job=><option key={job.id} value={job.id}>{job.reference} · {job.party||'Common Stock'} · {job.garment} / {job.size}{job.colour?` / ${job.colour}`:''}</option>)}</select></label>{cardJob&&<label>Job operation<select value={card.operationId} onChange={e=>{const operation=cardOps.find(row=>row.id===e.target.value);const workType=activeWorkTypes.find(row=>row.id===operation?.workTypeId||row.name.toLowerCase()===operation?.name.toLowerCase());updateCard(card.key,{operationId:e.target.value,rows:card.rows.map((r,i)=>i===0?{...r,workTypeId:workType?.id||''}:r)});}}><option value="">Select operation</option>{cardOps.map(operation=><option key={operation.id} value={operation.id}>{operation.name} — {operationAvailable(cardJob,operation.id,card.date)} available now / {operation.target-operationCompleted(cardJob,operation.id)} remaining</option>)}</select></label>}{cardJob&&<p className="work-job-details">{cardJob.party||'Common Stock'} · {cardJob.garment} / {cardJob.size}{cardJob.colour?` / ${cardJob.colour}`:''} · Saved work updates job progress and salary together. Enter each completion once.</p>}</div>}
@@ -1801,6 +1868,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
         <div className="compact-work-actions" style={{marginTop:14}}>
           <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
+            <button type="button" className="outline" onClick={addNextDayCard}><Plus size={15}/> Add Next Day</button>
             <button type="button" className="outline" onClick={addSameStaffCard}><Plus size={15}/> Add Same Staff</button>
             <button type="button" className="outline" onClick={addStaffCard}><Plus size={15}/> Add Another Staff</button>
           </div>
@@ -2028,7 +2096,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
 
       )}</>}
 
-    {wageTab==='history'&&<><Stats values={[[ 'Payments',String(salaryHistoryRows.length),employeeId ? 'for selected employee' : 'all employees'],[ 'Total Gross',money(filteredSalaryHistory.reduce((a,b)=>a+(b.gross||0),0)),'total work amount'],[ 'Total Net Paid',money(filteredSalaryHistory.reduce((a,b)=>a+(b.netPayable||0),0)),'after recovery'],[ 'Last Paid',filteredSalaryHistory[0]?.paidDate||'-','most recent' ]]}/><Table paged={true} title="Salary history" copy="Each payment snapshots its slip values and can be reprinted" headers={['SAL ID','EMPLOYEE','PAID DATE','PERIOD','SALARY TYPE','WORK DAYS','PIECES','GROSS','RECOVERED','NET PAYABLE','MODE']} rows={salaryHistoryRows} actions={r=>{const pay=salaryHistory.find(x=>x.id===r[0]);return pay?<div className="dropdown-action-cell"><button type="button" className="outline mini-action dropdown-trigger" onClick={e=>{e.stopPropagation();const rect=(e.currentTarget as HTMLElement).getBoundingClientRect();const pos={top:rect.bottom+4,left:Math.max(8,rect.right-160)};setHistoryDropdownPos(openHistoryAction===pay.id?null:pos);setOpenHistoryAction(openHistoryAction===pay.id?null:pay.id)}}>Actions <span className="dropdown-arrow"/></button>{openHistoryAction===pay.id&&historyDropdownPos&&<div className="dropdown-menu" style={{top:historyDropdownPos.top,left:historyDropdownPos.left}}><button type="button" className="dropdown-item" onClick={()=>{setOpenHistoryAction(null);setHistoryDropdownPos(null);setViewHistory(pay)}}><Printer size={14}/> Print Slip</button>{pay.proofFile&&<button type="button" className="dropdown-item" onClick={()=>{setOpenHistoryAction(null);setHistoryDropdownPos(null);setSalaryPreviewProof({name:pay.proofFileName||`${pay.id}-proof`,dataUrl:pay.proofFile!});}}><Eye size={14}/> View Proof</button>}<button type="button" className="dropdown-item" onClick={()=>{setOpenHistoryAction(null);setHistoryDropdownPos(null);openExternalSalarySms(pay.employeeId,pay)}}><MessageSquare size={14}/> Send SMS</button><button type="button" className="dropdown-item danger" onClick={()=>{setOpenHistoryAction(null);setHistoryDropdownPos(null);setDeleteTarget(pay);setMasterAuth({username:'',password:''});setMasterError('')}}><Trash2 size={14}/> Delete</button></div>}</div>:null}}/></>}
+    {wageTab==='history'&&<><Stats values={[[ 'Payments',String(salaryHistoryRows.length),employeeId ? 'for selected employee' : 'all employees'],[ 'Total Gross',money(filteredSalaryHistory.reduce((a,b)=>a+(b.gross||0),0)),'total work amount'],[ 'Total Net Paid',money(filteredSalaryHistory.reduce((a,b)=>a+(b.netPayable||0),0)),'after recovery'],[ 'Last Paid',filteredSalaryHistory[0]?.paidDate||'-','most recent' ]]}/><Table paged={true} title="Salary history" copy="Each payment snapshots its slip values and can be reprinted" headers={['SAL ID','EMPLOYEE','PAID DATE','PERIOD','SALARY TYPE','WORK DAYS','PIECES','GROSS','RECOVERED','NET PAYABLE','MODE']} rows={salaryHistoryRows} actions={r=>{const pay=salaryHistory.find(x=>x.id===r[0]);return pay?<div className="dropdown-action-cell"><button type="button" className="outline mini-action dropdown-trigger" onClick={e=>{e.stopPropagation();const rect=(e.currentTarget as HTMLElement).getBoundingClientRect();const pos={top:rect.bottom+4,left:Math.max(8,rect.right-160)};setHistoryDropdownPos(openHistoryAction===pay.id?null:pos);setOpenHistoryAction(openHistoryAction===pay.id?null:pay.id)}}>Actions <span className="dropdown-arrow"/></button>{openHistoryAction===pay.id&&historyDropdownPos&&<div className="dropdown-menu" style={{top:historyDropdownPos.top,left:historyDropdownPos.left}}><button type="button" className="dropdown-item" onClick={()=>{setOpenHistoryAction(null);setHistoryDropdownPos(null);setViewHistory(pay)}}><Printer size={14}/> Print Slip</button><button type="button" className="dropdown-item" onClick={()=>{setOpenHistoryAction(null);setHistoryDropdownPos(null);setViewHistoryBreakdown(pay)}}><ClipboardList size={14}/> Work Breakdown</button>{pay.proofFile&&<button type="button" className="dropdown-item" onClick={()=>{setOpenHistoryAction(null);setHistoryDropdownPos(null);setSalaryPreviewProof({name:pay.proofFileName||`${pay.id}-proof`,dataUrl:pay.proofFile!});}}><Eye size={14}/> View Proof</button>}<button type="button" className="dropdown-item" onClick={()=>{setOpenHistoryAction(null);setHistoryDropdownPos(null);openExternalSalarySms(pay.employeeId,pay)}}><MessageSquare size={14}/> Send SMS</button><button type="button" className="dropdown-item danger" onClick={()=>{setOpenHistoryAction(null);setHistoryDropdownPos(null);setDeleteTarget(pay);setMasterAuth({username:'',password:''});setMasterError('')}}><Trash2 size={14}/> Delete</button></div>}</div>:null}}/></>}
 
     {wageTab==='masters'&&<>
 
@@ -3034,8 +3102,20 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
         <div><small style={{display:'block',fontSize:11,color:'#64748b'}}>Net Payable</small><strong style={{fontSize:14,color:'#047857'}}>{money(netPayable)}</strong></div>
       </div>
       <div className="form-grid">
+        {salaryType==='Daily Wage'&&<div style={{display:'grid',gap:4,alignContent:'start'}}>
+          <label>Worked / Attendance Days
+            <div style={{display:'flex',alignItems:'center',gap:6}}>
+              <input type="number" min="0" max="31" step="0.5" value={workedDaysCount} onChange={e=>setDailyWorkedDaysOverride(Math.max(0,Number(e.target.value)||0))}/>
+              {dailyWorkedDaysOverride!==null&&<button type="button" className="outline mini-action" style={{whiteSpace:'nowrap'}} onClick={()=>setDailyWorkedDaysOverride(null)}>↺ Sync ({autoWorkedDaysCount}d)</button>}
+            </div>
+          </label>
+          <small style={{display:'block',fontSize:11,lineHeight:1.3,color:dailyWorkedDaysOverride!==null?'#b45309':'#64748b'}}>
+            {dailyWorkedDaysOverride!==null?`Overridden (Att: ${autoWorkedDaysCount}d) · ${workedDaysCount} × ${money(dailyWageRate)} = ${money(dailyWageRate*workedDaysCount)}`:`From Attendance: ${autoWorkedDaysCount}d · Edit directly to override`}
+          </small>
+        </div>}
         {salaryType==='Fixed Monthly'&&<>
-          <label>Leave / Absent Days<input type="number" min="0" step="0.5" value={leaveDays} onChange={e=>setLeaveDays(Math.max(0,Number(e.target.value)||0))}/></label>
+          <label>Count By<select value={fixedCountMode} onChange={e=>{const next=e.target.value as 'absent'|'present';setFixedCountMode(next);if(next==='present'&&leaveDeductionMode==='None'){setLeaveDeductionMode('Auto');}}}><option value="absent">Absent Days</option><option value="present">Present Days</option></select></label>
+          {fixedCountMode==='absent'?<label>Leave / Absent Days<input type="number" min="0" step="0.5" value={leaveDays} onChange={e=>setLeaveDays(Math.max(0,Number(e.target.value)||0))}/></label>:<label>Present Days (out of 30)<input type="number" min="0" max="31" step="0.5" value={Math.max(0,30-leaveDays)} onChange={e=>{const p=Math.max(0,Math.min(30,Number(e.target.value)||0));setLeaveDays(Math.max(0,30-p));setLeaveDeductionMode('Auto');}}/></label>}
           <label>Leave Deduction Option<select value={leaveDeductionMode} onChange={e=>{const next=e.target.value as LeaveDeductionMode;setLeaveDeductionMode(next);if(next==='Auto'){setLeaveDays((deductAbsent?attendanceAbsentOnly:0)+(deductLeave?attendanceLeaveOnly:0));}}}><option value="None">No Deduction (Full Pay)</option><option value="Auto">Automatic (Sal / 30 per day)</option><option value="Manual">Manual Deduction Entry</option></select></label>
           {leaveDeductionMode==='Auto'&&<div style={{gridColumn:'1 / -1',padding:'7px 12px',background:'#eff6ff',border:'1px solid #bfdbfe',borderRadius:8,display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:'6px 14px',fontSize:12}}>
             <div style={{display:'flex',alignItems:'center',flexWrap:'wrap',gap:14}}>
@@ -3085,6 +3165,7 @@ export function WagePage({allowReports=true,mastersOnly=false,employees,workType
   {showWorkBreakdownPrint&&<PrintPreview doc={workBreakdownDoc} onClose={()=>setShowWorkBreakdownPrint(false)}/>}
 
   {viewHistory&&<PrintPreview extra={<div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>{viewHistory.proofFile&&<button type="button" className="outline" onClick={()=>setSalaryPreviewProof({name:viewHistory.proofFileName||`${viewHistory.id}-proof`,dataUrl:viewHistory.proofFile!})}><Eye size={14}/> View Proof</button>}<SalarySmsAction payment={viewHistory} name={employees.find(e=>e.id===viewHistory.employeeId)?.name||viewHistory.employeeId} phone={employees.find(e=>e.id===viewHistory.employeeId)?.mobile} companyName={company.name}/></div>} doc={slipDoc(viewHistory as SalaryPayment)} onClose={()=>setViewHistory(null)}/>}
+  {viewHistoryBreakdown&&<PrintPreview extra={<SalarySmsAction payment={viewHistoryBreakdown} name={employees.find(e=>e.id===viewHistoryBreakdown.employeeId)?.name||viewHistoryBreakdown.employeeId} phone={employees.find(e=>e.id===viewHistoryBreakdown.employeeId)?.mobile} companyName={company.name}/>} doc={buildWorkBreakdownDoc(viewHistoryBreakdown)} onClose={()=>setViewHistoryBreakdown(null)}/>}
   {salaryPreviewProof&&<AttachmentPreviewModal file={salaryPreviewProof} onClose={()=>setSalaryPreviewProof(null)}/>}
 
   {viewEntry&&createPortal(<div className="stock-modal-overlay" onClick={()=>setViewEntry(null)}><article className="card measurement-form detail-modal" onClick={e=>e.stopPropagation()}><div className="form-title"><div><h2>Work entry details</h2><p>{employees.find(e=>e.id===viewEntry.employeeId)?.name||viewEntry.employeeId} • {viewEntry.date}</p></div><button className="outline" onClick={()=>setViewEntry(null)}>Close</button></div><div className="detail-grid"><div><span>Date</span><strong>{viewEntry.date}</strong></div><div><span>Employee</span><strong>{employees.find(e=>e.id===viewEntry.employeeId)?.name||viewEntry.employeeId}</strong></div><div><span>Work type</span><strong>{workTypeCode(viewEntry.workType)} - {viewEntry.workType.name}</strong></div><div><span>Quantity</span><strong>{viewEntry.quantity}</strong></div><div><span>Rate</span><strong>{money(viewEntry.workType.rate)}</strong></div><div><span>Amount</span><strong>{money(viewEntry.amount)}</strong></div><div><span>Remarks</span><strong>{viewEntry.remarks||'-'}</strong></div></div><div className="form-actions"><button className="primary" onClick={()=>setViewEntry(null)}>Close</button></div></article></div>,document.body)}

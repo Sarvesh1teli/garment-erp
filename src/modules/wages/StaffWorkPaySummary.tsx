@@ -148,7 +148,7 @@ export function StaffWorkPaySummary({
         payable,
       };
     })
-    .filter(row => (mode === 'work' ? row.entries.length > 0 || row.emp.id === employeeId : row.earned > 0 || row.entries.length > 0 || row.pendingAdvance > 0 || row.emp.id === employeeId))
+    .filter(row => (mode === 'work' ? row.entries.length > 0 || row.emp.id === employeeId : row.earned > 0 || row.entries.length > 0 || row.pendingAdvance > 0 || row.alreadyPaid > 0 || row.salaryType === 'Daily Wage' || row.emp.id === employeeId))
     .sort((a, b) => b.payable - a.payable || b.pieces - a.pieces);
 
   const visibleStaffRows = staffRows.filter(r => {

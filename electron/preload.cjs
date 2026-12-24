@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('threadflow', {
   teliAdminSync: () => ipcRenderer.invoke('teli-admin-sync'),
   garmentSmsRequest: (endpoint,options) => ipcRenderer.invoke('garment-sms-request',endpoint,options),
   savePdf: () => ipcRenderer.invoke('save-pdf'),
+  sharePdfWhatsApp: (payload) => ipcRenderer.invoke('share-pdf-whatsapp', payload),
   garmentCloudRequest: (endpoint,options) => ipcRenderer.invoke('garment-cloud-request',endpoint,options),
   garmentCloudSnapshot: () => ipcRenderer.invoke('garment-cloud-snapshot'),
   publishGarmentTypes: types => ipcRenderer.invoke('garment-catalog-publish',types),

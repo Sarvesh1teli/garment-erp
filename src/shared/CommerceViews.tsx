@@ -180,6 +180,7 @@ export function QuickSales({company,schools,customers,prefill,deliveryOnly=false
   const [lines,setLines]=useState<QuickLine[]>(()=>{return prefill?.items?.length?prefill.items.map(item=>({...blankSaleLine(),garment:item.garment,quantity:item.quantity,rate:item.rate,stockKey:stockKey(prefill.owner||'school',prefill.party||'',item.gender,item.garment,item.size,item.colour,item.productId)})):[blankSaleLine()];}),[error,setError]=useState(''),[receipt,setReceipt]=useState<RetailSale|null>(null);
   const [confirm,setConfirm]=useState<{id:string;action:'dispatch'|'return'}|null>(null),[received,setReceived]=useState(false),[reason,setReason]=useState('');
   const [showReservedPicker,setShowReservedPicker]=useState(false);
+  const [showMoreOptions,setShowMoreOptions]=useState(false);
   const [filterFrom,setFilterFrom]=useState(''),[filterTo,setFilterTo]=useState(''),[filterOwner,setFilterOwner]=useState('all'),[filterStatus,setFilterStatus]=useState('all');
   const filteredSales=commerce.ledger.filter(sale=>matchesActiveUnit(sale.invoice.garmentUnit,activeUnit,multiUnit)&&inFinancialYear(sale.invoice.invoiceDate,year)&&(!filterFrom||sale.invoice.invoiceDate>=filterFrom)&&(!filterTo||sale.invoice.invoiceDate<=filterTo)&&(filterOwner==='all'||sale.lines[0]?.owner===filterOwner)&&(filterStatus==='all'||sale.status===filterStatus));
   const lock=useRef(false);
@@ -221,15 +222,148 @@ export function QuickSales({company,schools,customers,prefill,deliveryOnly=false
     <Stats className="sales-history-summary" values={[["Sales",String(filteredSales.filter(sale=>sale.status==='dispatched'||sale.status==='reserved').length),"active bills"],["Sales value",money(filteredSales.filter(sale=>sale.status==='dispatched'||sale.status==='reserved').reduce((sum,sale)=>sum+sale.invoice.totalAmount,0)),"matching filters"],["Awaiting delivery",String(filteredSales.filter(sale=>sale.status==='reserved').reduce((sum,sale)=>sum+sale.invoice.qty,0)),"reserved pieces"],["Returns / cancellations",String(filteredSales.filter(sale=>sale.status==='returned'||sale.status==='cancelled').length),"matching filters"]]}/>
     <Table paged sortable title={deliveryOnly?'Dispatch against bills':'Sales History & Returns'} copy={deliveryOnly?'Deliver reserved bills once. Dispatch reuses the existing bill.':'View sales, delivery status and returns here. Track payments and pending balances in Bills & Payments.'} headers={['BILL','DATE','CUSTOMER','QTY','TOTAL','DELIVERY']} rows={filteredSales.map(row=>[row.invoice.invoiceNo,row.invoice.invoiceDate,row.invoice.customer,String(row.invoice.qty),money(row.invoice.totalAmount),row.status])} action={deliveryOnly?<button className="primary" onClick={()=>setShowReservedPicker(true)}>Dispatch existing invoice</button>:<button className="primary" onClick={()=>{setError('');setShow(true);}}><Plus size={15}/> Quick Sale</button>} actions={row=>{const sale=commerce.ledger.find(item=>item.invoice.invoiceNo===row[0]);if(!sale)return null;return <SaleActions sale={sale} onSms={()=>setLastSavedSale(sale)} onReceipt={()=>setReceipt(sale)} onDeliver={()=>{setConfirm({id:sale.id,action:'dispatch'});setError('');}} onReturn={()=>{setConfirm({id:sale.id,action:'return'});setReceived(false);setReason('');setError('');}}/>;}}/>
     {deliveryOnly&&showReservedPicker&&createPortal(<div className="stock-modal-overlay commerce-modal"><article className="card measurement-form entry-modal" role="dialog" aria-modal="true" aria-label="Dispatch existing invoice" style={{maxWidth:760}}><div className="form-title"><div><h2>Dispatch existing invoice</h2><p>Select a reserved bill awaiting delivery. Already dispatched bills cannot be dispatched again.</p></div><button type="button" className="outline" onClick={()=>setShowReservedPicker(false)}>Close</button></div>{(()=>{const reservedBills=commerce.ledger.filter(item=>item.status==='reserved');return reservedBills.length?<Table title="Reserved bills awaiting delivery" copy={`${reservedBills.length} bill(s) ready to dispatch`} headers={['BILL','DATE','CUSTOMER','QTY','TOTAL']} rows={reservedBills.map(item=>[item.invoice.invoiceNo,displayDate(item.invoice.invoiceDate),item.invoice.customer,String(item.invoice.qty),money(item.invoice.totalAmount)])} paged actions={row=>{const sale=reservedBills.find(item=>item.invoice.invoiceNo===row[0]);return sale?<button type="button" className="primary mini-action" onClick={()=>{setShowReservedPicker(false);setConfirm({id:sale.id,action:'dispatch'});setError('');}}>Deliver</button>:null;}}/>:<p className="job-quality-note">No reserved bills are currently awaiting delivery. Create a bill with &ldquo;Deliver later — reserve stock&rdquo; in Quick Sales to reserve stock for dispatch.</p>;})()}<div className="form-actions">{onExistingInvoice&&<button type="button" className="outline" onClick={()=>{setShowReservedPicker(false);onExistingInvoice();}}>Go to Quick Sales</button>}<button type="button" className="primary" onClick={()=>setShowReservedPicker(false)}>Close</button></div></article></div>,document.body)}
-    {show&&!deliveryOnly&&<div className="stock-modal-overlay commerce-modal"><article className="card measurement-form entry-modal" role="dialog" aria-modal="true" aria-label={owner==='school'?'School Delivery & Invoice':'Quick Sale'}><div className="form-title"><div><h2>{reuse?'Dispatch existing invoice':owner==='school'?'School Delivery & Invoice':'Quick Sale'}</h2><p>{owner==='school'?'Confirm the school garments, quantities and prices to create the delivery invoice. Choose Cash, UPI, Bank or Pay later.':'Choose available ready garments. No registration is required for a walk-in buyer.'}</p></div>{onBack&&<button className="outline" onClick={onBack}>← Back to School</button>}</div><div className="form-grid">
-      <label>Bill<select value={reuse} onChange={event=>chooseInvoice(event.target.value)}><option value="">{owner==='school'?'New School Invoice':'New Quick Sale'}</option>{eligible.map(row=><option key={row.invoiceNo} value={row.invoiceNo}>{row.invoiceNo} — {row.customer}</option>)}</select></label>
-      <label>Date<input type="date" value={date} onChange={event=>setDate(event.target.value)}/></label><label>Stock for<select disabled={Boolean(reuse)} value={owner} onChange={event=>{setOwner(event.target.value as StockOwner);setAmountReceived(event.target.value==='school'?0:null);setParty('');setLines([blankSaleLine()]);}}><option value="general">General Stock</option><option value="school">School</option><option value="customer">Customer</option></select></label>
-      {owner!=='general'&&<label>{owner==='school'?'School':'Customer'}<select disabled={Boolean(reuse)} value={party} onChange={event=>{setParty(event.target.value);setLines([blankSaleLine()]);}}><option value="">Select</option>{owner==='school'?schools.map(row=><option key={row.id}>{row.name}</option>):customers.map(row=><option key={row[0]}>{row[1]}</option>)}</select></label>}
-      <label>Buyer name (optional)<input disabled={owner!=='general'||Boolean(reuse)} value={owner==='general'?customer:party} placeholder="Walk-in Customer" onChange={event=>setCustomer(event.target.value)}/></label><label>Phone (optional)<input value={phone} disabled={Boolean(reuse)} onChange={event=>setPhone(event.target.value)}/></label>
-      <label>Delivery<select value={dispatch} onChange={event=>setDispatch(event.target.value as typeof dispatch)}><option value="now">Deliver now</option><option value="later">Deliver later — reserve stock</option></select></label><label>Payment<select disabled={Boolean(reuse)} value={mode} onChange={event=>setMode(event.target.value as typeof mode)}><option>Cash</option><option>UPI</option><option>Bank</option><option value="Credit">Pay later / Credit</option></select></label><label>Tax %<input disabled={Boolean(reuse)} type="number" min="0" max="100" value={tax} onChange={event=>setTax(Number(event.target.value))}/></label></div>
-      {reuse&&<p className="commerce-note">Reuses {reuse}. Existing payments are retained; no new invoice or payment will be created.</p>}
-      <div className="commerce-discount-fields"><label>Discount type<select disabled={Boolean(reuse)} value={discountType} onChange={event=>setDiscountType(event.target.value as typeof discountType)}><option value="flat">Amount (Rs.)</option><option value="percentage">Percentage (%)</option></select></label><label>Bill discount<input disabled={Boolean(reuse)} type="number" min="0" value={discount} onChange={event=>setDiscount(Number(event.target.value))}/></label><span>{lines.length} garment rows · {lines.reduce((sum,row)=>sum+row.quantity,0)} pieces</span></div><fieldset className="bulk-order-lines"><legend>{schoolOrderDelivery?'School delivery items':'Sale items'}</legend>{schoolOrderDelivery&&<label className="school-extra-delivery"><input type="checkbox" checked={allowExtra} onChange={event=>setAllowExtra(event.target.checked)}/> Allow extra delivery above the pending order</label>}{lines.map(row=><section className="school-delivery-item" key={row.id}>{schoolOrderDelivery&&<div className="school-delivery-metrics"><span>Ordered <b>{orderFor(row)?.ordered||0}</b></span><span>Already delivered <b>{orderFor(row)?.delivered||0}</b></span><span>Order pending <b>{orderFor(row)?.orderPending||0}</b></span><span>Available stock <b>{balance.find(item=>item.key===row.stockKey)?.available||0}</b></span></div>}<div className="quick-sale-line"><label>Garment<select value={row.garment} onChange={event=>update(row.id,{garment:event.target.value,stockKey:''})}><option value="">Select garment</option>{Array.from(new Set([...stock.map(item=>item.garment),row.garment].filter(Boolean))).map(name=><option key={name}>{name}</option>)}</select></label><label>Size / Gender<select value={row.stockKey} onChange={event=>{const item=stock.find(item=>item.key===event.target.value);update(row.id,{stockKey:event.target.value,rate:reuse?row.rate:findGarmentPrice(prices,item?.garment||'',item?.size||'',item?.gender)?.price||row.rate});}}><option value="">Select size</option>{balance.filter(item=>item.garment===row.garment&&((item.owner===owner&&item.party===(owner==='general'?'':party)&&item.available>0)||item.key===row.stockKey)).map(item=><option key={item.key} value={item.key}>{item.productName?`${item.productName} / `:''}{item.brand?`${item.brand} / `:''}{item.size} / {item.gender}{item.colour?` / ${item.colour}`:''} — {item.available} available</option>)}</select></label><label>{schoolOrderDelivery?'Deliver now':'Quantity'}<input type="number" min={schoolOrderDelivery?0:1} step="1" value={row.quantity||''} onChange={event=>update(row.id,{quantity:Number(event.target.value)})}/></label><label>{schoolOrderDelivery?'Rate':'Price'}<input type="number" min="0" step=".01" value={row.rate||''} onChange={event=>update(row.id,{rate:Number(event.target.value)})}/></label><span>{money(row.quantity*row.rate)}</span><button className="outline" disabled={lines.length===1} onClick={()=>setLines(current=>current.filter(item=>item.id!==row.id))}><Trash2 size={14}/></button></div>{schoolOrderDelivery&&<div className="school-delivery-after"><span>Stock after delivery: <b>{Math.max(0,(balance.find(item=>item.key===row.stockKey)?.available||0)-lines.filter(line=>line.stockKey===row.stockKey).reduce((sum,line)=>sum+line.quantity,0))}</b></span><span>Order remaining: <b>{Math.max(0,(orderFor(row)?.orderPending||0)-orderQuantity(row))}</b></span></div>}</section>)}<button className="outline" onClick={()=>setLines(current=>[...current,blankSaleLine()])}>+ Add Row</button></fieldset>
-      {!stock.length&&<p>No available garments for this stock owner. Add Ready Garments in Inventory first.</p>}{error&&<p className="stock-form-error" role="alert">{error}</p>}{!reuse&&owner!=='general'&&<section className="school-advance-panel"><strong>Available {owner==='school'?'school':'customer'} advance {money(advanceAvailable)}</strong><label className="explicit-discount-toggle"><input type="checkbox" checked={useAdvance} onChange={event=>{setUseAdvance(event.target.checked);setAdvanceAmount(0);if(event.target.checked)setAmountReceived(0);}}/> Use advance</label>{useAdvance&&<div><label>Advance to apply<input type="number" min="0" step="0.01" max={Math.min(advanceAvailable,billTotal)} value={advanceAmount} onChange={event=>setAdvanceAmount(Number(event.target.value))}/></label><button className="outline" onClick={()=>setAdvanceAmount(Math.max(0,Math.min(advanceAvailable,billTotal-receivedNow)))}>Apply maximum</button><span>Advance remaining <b>{money(Math.max(0,advanceAvailable-appliedAdvance))}</b></span></div>}</section>}{!reuse&&<section className="sale-payment-summary"><label>Amount received now<input type="number" min="0" max={billTotal} step="0.01" disabled={mode==='Credit'} value={receivedNow} onChange={event=>setAmountReceived(Number(event.target.value))}/></label><div><span>Items total</span><strong>{money(subtotal)}</strong></div><div><span>Bill discount</span><strong>- {money(billDiscount)}</strong></div><div><span>Tax</span><strong>{money(billTotal-Math.max(0,subtotal-billDiscount))}</strong></div><div><span>Final bill amount</span><strong>{money(billTotal)}</strong></div><div><span>Advance applied</span><strong>{money(appliedAdvance)}</strong></div><div><span>Received now</span><strong>{money(receivedNow)}</strong></div><div><span>Balance pending</span><strong>{money(Math.max(0,billTotal-receivedNow-appliedAdvance))}</strong></div></section>}<div className="form-actions"><strong style={{marginRight:'auto'}}>Total {money(Math.max(0,subtotal-billDiscount)*(1+tax/100))}</strong><button className="outline" onClick={()=>setShow(false)}>Cancel</button><button className="outline" onClick={()=>save(false)}>{reuse?'Deliver':owner==='school'?'Create Invoice':'Save'}</button><button className="primary" onClick={()=>save(true)}><Printer size={15}/> {owner==='school'?'Create Invoice & Print':'Save & Print'}</button></div></article></div>}
+    {show&&!deliveryOnly&&<div className="stock-modal-overlay commerce-modal"><article className="card measurement-form entry-modal simplified-sale-modal" role="dialog" aria-modal="true" aria-label={owner==='school'?'School Delivery & Invoice':'Quick Sale'}>
+      <div className="form-title">
+        <div>
+          <h2>{reuse?'Dispatch existing invoice':owner==='school'?'School Delivery & Invoice':owner==='customer'?'Customer Billing':'Walk-In Quick Sale'}</h2>
+          <p>{owner==='general'?'Simple counter billing: pick ready garments, set discount & paid amount, and generate bill.':'Select school/customer, pick ready garments, apply discount or advance, and create invoice.'}</p>
+        </div>
+        <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+          {!reuse&&!schoolOrderDelivery&&(
+            <div className="all-staff-mode-switch" role="group" aria-label="Billing mode">
+              <button type="button" className={owner==='general'?'active':''} onClick={()=>{setOwner('general');setAmountReceived(null);setParty('');setLines([blankSaleLine()]);}}>Walk-In</button>
+              <button type="button" className={owner==='school'?'active':''} onClick={()=>{setOwner('school');setAmountReceived(0);setParty('');setLines([blankSaleLine()]);}}>School</button>
+              <button type="button" className={owner==='customer'?'active':''} onClick={()=>{setOwner('customer');setAmountReceived(0);setParty('');setLines([blankSaleLine()]);}}>Customer</button>
+            </div>
+          )}
+          {onBack&&<button type="button" className="outline" onClick={onBack}>← Back to School</button>}
+        </div>
+      </div>
+
+      <div className="simplified-sale-top">
+        {owner==='general'?(
+          <label>Buyer name (optional)<input disabled={Boolean(reuse)} value={customer} placeholder="Walk-in Customer" onChange={event=>setCustomer(event.target.value)}/></label>
+        ):(
+          <label>{owner==='school'?'School':'Customer'}<select disabled={Boolean(reuse)} value={party} onChange={event=>{setParty(event.target.value);setLines([blankSaleLine()]);}}><option value="">Select {owner==='school'?'school':'customer'}</option>{owner==='school'?schools.map(row=><option key={row.id}>{row.name}</option>):customers.map(row=><option key={row[0]}>{row[1]}</option>)}</select></label>
+        )}
+        <label>Date<input type="date" value={date} onChange={event=>setDate(event.target.value)}/></label>
+        <label>Phone (optional)<input value={phone} disabled={Boolean(reuse)} placeholder="10-digit mobile" onChange={event=>setPhone(event.target.value)}/></label>
+        <label>Payment<select disabled={Boolean(reuse)} value={mode} onChange={event=>setMode(event.target.value as typeof mode)}><option>Cash</option><option>UPI</option><option>Bank</option><option value="Credit">Pay later / Credit</option></select></label>
+      </div>
+
+      <div className="simplified-more-row">
+        <button type="button" className="simplified-more-toggle" onClick={()=>setShowMoreOptions(v=>!v)}>
+          {showMoreOptions?'▼':'▶'} More Options (Bill / Reuse · Delivery · Tax %)
+        </button>
+        {reuse&&<span className="commerce-note" style={{margin:0}}>Reusing {reuse}</span>}
+      </div>
+      {showMoreOptions&&(
+        <div className="simplified-more-panel">
+          <label>Bill<select value={reuse} onChange={event=>chooseInvoice(event.target.value)}><option value="">{owner==='school'?'New School Invoice':'New Quick Sale'}</option>{eligible.map(row=><option key={row.invoiceNo} value={row.invoiceNo}>{row.invoiceNo} — {row.customer}</option>)}</select></label>
+          <label>Delivery<select value={dispatch} onChange={event=>setDispatch(event.target.value as typeof dispatch)}><option value="now">Deliver now</option><option value="later">Deliver later — reserve stock</option></select></label>
+          <label>Tax %<input disabled={Boolean(reuse)} type="number" min="0" max="100" value={tax} onChange={event=>setTax(Number(event.target.value))}/></label>
+        </div>
+      )}
+
+      <fieldset className="bulk-order-lines simplified-sale-items">
+        <div className="simplified-items-head">
+          <legend style={{margin:0}}>{schoolOrderDelivery?'School delivery items':'Ready garments'}</legend>
+          <button type="button" className="all-staff-add-btn" onClick={()=>setLines(current=>[...current,blankSaleLine()])}>+ Add Item</button>
+        </div>
+        {schoolOrderDelivery&&<label className="school-extra-delivery"><input type="checkbox" checked={allowExtra} onChange={event=>setAllowExtra(event.target.checked)}/> Allow extra delivery above the pending order</label>}
+        {lines.map(row=>{
+          const availableItems=balance.filter(item=>(item.owner===owner&&item.party===(owner==='general'?'':party)&&item.available>0)||item.key===row.stockKey);
+          return (
+            <section className="school-delivery-item" key={row.id}>
+              {schoolOrderDelivery&&<div className="school-delivery-metrics"><span>Ordered <b>{orderFor(row)?.ordered||0}</b></span><span>Already delivered <b>{orderFor(row)?.delivered||0}</b></span><span>Order pending <b>{orderFor(row)?.orderPending||0}</b></span><span>Available stock <b>{balance.find(item=>item.key===row.stockKey)?.available||0}</b></span></div>}
+              <div className="simplified-sale-line">
+                <label>Ready Garment
+                  <select
+                    value={row.stockKey}
+                    onChange={event=>{
+                      const item=balance.find(x=>x.key===event.target.value);
+                      update(row.id,{
+                        stockKey:event.target.value,
+                        garment:item?.garment||'',
+                        rate:reuse?row.rate:(findGarmentPrice(prices,item?.garment||'',item?.size||'',item?.gender)?.price||row.rate),
+                      });
+                    }}
+                  >
+                    <option value="">Select ready garment</option>
+                    {availableItems.map(item=>(
+                      <option key={item.key} value={item.key}>
+                        {item.garment}{item.productName?` · ${item.productName}`:''} · {item.size} / {item.gender}{item.colour?` / ${item.colour}`:''} — {item.available} avail
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>{schoolOrderDelivery?'Deliver now':'Qty'}<input type="number" min={schoolOrderDelivery?0:1} step="1" value={row.quantity||''} onChange={event=>update(row.id,{quantity:Number(event.target.value)})}/></label>
+                <label>{schoolOrderDelivery?'Rate':'Price (₹)'}<input type="number" min="0" step=".01" value={row.rate||''} onChange={event=>update(row.id,{rate:Number(event.target.value)})}/></label>
+                <div className="simplified-line-amt"><span>Amount</span><strong>{money(row.quantity*row.rate)}</strong></div>
+                <button type="button" className="outline" disabled={lines.length===1} onClick={()=>setLines(current=>current.filter(item=>item.id!==row.id))} title="Remove item"><Trash2 size={14}/></button>
+              </div>
+              {schoolOrderDelivery&&<div className="school-delivery-after"><span>Stock after delivery: <b>{Math.max(0,(balance.find(item=>item.key===row.stockKey)?.available||0)-lines.filter(line=>line.stockKey===row.stockKey).reduce((sum,line)=>sum+line.quantity,0))}</b></span><span>Order remaining: <b>{Math.max(0,(orderFor(row)?.orderPending||0)-orderQuantity(row))}</b></span></div>}
+            </section>
+          );
+        })}
+      </fieldset>
+
+      {!stock.length&&<p style={{margin:'4px 0',fontSize:12.5,color:'#b45309'}}>No available garments for this stock owner. Add Ready Garments in Inventory first.</p>}
+      {error&&<p className="stock-form-error" role="alert">{error}</p>}
+
+      {!reuse&&(
+        <section className={`simplified-settle-strip ${owner!=='general'?'with-adv':''}`}>
+          <div className="simplified-settle-cell">
+            <small>Items total</small>
+            <strong>{money(subtotal)}</strong>
+          </div>
+          <div className="simplified-settle-cell">
+            <small>Discount</small>
+            <div className="simplified-disc-wrap">
+              <select value={discountType} onChange={event=>setDiscountType(event.target.value as typeof discountType)}>
+                <option value="flat">₹</option>
+                <option value="percentage">%</option>
+              </select>
+              <input type="number" min="0" value={discount} onChange={event=>setDiscount(Number(event.target.value))}/>
+            </div>
+          </div>
+          {owner!=='general'&&(
+            <div className="simplified-settle-cell">
+              <label className="simplified-adv-toggle">
+                <input type="checkbox" checked={useAdvance} onChange={event=>{const checked=event.target.checked;setUseAdvance(checked);const maxAdv=Math.max(0,Math.min(advanceAvailable,billTotal));setAdvanceAmount(checked?maxAdv:0);if(checked)setAmountReceived(Math.max(0,billTotal-maxAdv));}}/>
+                <span>Advance (Avail: {money(advanceAvailable)})</span>
+              </label>
+              <div className="simplified-paid-wrap">
+                <input type="number" min="0" step="0.01" disabled={!useAdvance} max={Math.min(advanceAvailable,billTotal)} value={useAdvance?advanceAmount:0} onChange={event=>setAdvanceAmount(Number(event.target.value))}/>
+                {useAdvance&&<button type="button" className="outline" onClick={()=>setAdvanceAmount(Math.max(0,Math.min(advanceAvailable,billTotal-receivedNow)))}>Max</button>}
+              </div>
+            </div>
+          )}
+          <div className="simplified-settle-cell">
+            <small>Net payable{tax>0?` (+${tax}% tax)`:''}</small>
+            <strong style={{color:'#1e3a8a'}}>{money(Math.max(0,billTotal-appliedAdvance))}</strong>
+          </div>
+          <div className="simplified-settle-cell">
+            <small>Paid now</small>
+            <div className="simplified-paid-wrap">
+              <input type="number" min="0" max={billTotal} step="0.01" disabled={mode==='Credit'} value={receivedNow} onChange={event=>setAmountReceived(Number(event.target.value))}/>
+              {mode!=='Credit'&&<button type="button" className="outline" onClick={()=>setAmountReceived(Math.max(0,billTotal-appliedAdvance))}>Full</button>}
+            </div>
+          </div>
+          <div className="simplified-settle-cell" style={{textAlign:'right'}}>
+            <small>Pending</small>
+            <strong style={{color:Math.max(0,billTotal-receivedNow-appliedAdvance)>0?'#dc2626':'#059669'}}>{money(Math.max(0,billTotal-receivedNow-appliedAdvance))}</strong>
+          </div>
+        </section>
+      )}
+
+      <div className="form-actions">
+        <span style={{marginRight:'auto',fontSize:12.5,color:'#64748b',fontWeight:600}}>{lines.length} item(s) · {lines.reduce((sum,row)=>sum+row.quantity,0)} pcs · Total {money(billTotal)}</span>
+        <button type="button" className="outline" onClick={()=>setShow(false)}>Cancel</button>
+        <button type="button" className="outline" onClick={()=>save(false)}>{reuse?'Deliver':owner==='school'?'Create Invoice':'Save'}</button>
+        <button type="button" className="primary" onClick={()=>save(true)}><Printer size={15}/> {owner==='school'?'Create Invoice & Print':'Save & Print'}</button>
+      </div>
+    </article></div>}
     {confirm&&currentConfirm&&<div className="stock-modal-overlay commerce-modal"><article className="card measurement-form entry-modal" role="dialog" aria-modal="true" aria-label="Confirm sale action"><h2>{confirm.action==='dispatch'?'Deliver reserved bill':currentConfirm.status==='reserved'?'Cancel reserved bill':'Return entire bill'}</h2><p>{currentConfirm.invoice.invoiceNo} — {currentConfirm.invoice.customer}</p><p>{confirm.action==='dispatch'?'Confirm that these goods are leaving the shop. The existing invoice is reused and stock is not deducted twice.':currentConfirm.status==='reserved'?'The reservation will be released, a credit note created and any received payment recorded as refunded.':'All garments will return to stock. A credit note and refund of the collected amount will be recorded.'}</p>{confirm.action==='return'&&<><label className="commerce-reason">Reason<input value={reason} onChange={event=>setReason(event.target.value)} placeholder="Reason for return / cancellation"/></label>{currentConfirm.status==='dispatched'&&<label className="commerce-checkbox"><input type="checkbox" checked={received} onChange={event=>setReceived(event.target.checked)}/> All garments have been physically received back.</label>}</>}{error&&<p className="stock-form-error" role="alert">{error}</p>}<div className="form-actions"><button className="outline" onClick={()=>setConfirm(null)}>Close</button><button className="primary" disabled={confirm.action==='return'&&currentConfirm.status==='dispatched'&&!received} onClick={transition}>Confirm</button></div></article></div>}
     {receipt&&<PrintPreview doc={<QuickReceipt sale={receipt} company={receipt.invoice.garmentUnit||resolvedActiveUnit(activeUnit,multiUnit)?{...company,name:receipt.invoice.garmentUnit||resolvedActiveUnit(activeUnit,multiUnit)}:company}/>} onClose={()=>setReceipt(null)} extra={<GarmentInvoiceSmsButton invoice={(commerce.ledger.find(row=>row.id===receipt.id)||receipt).invoice} companyName={receipt.invoice.garmentUnit||resolvedActiveUnit(activeUnit,multiUnit)||company.name}/>}/>}
   </>;

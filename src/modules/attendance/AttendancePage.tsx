@@ -5,6 +5,7 @@ import { defaultGarmentUnitSettings } from '../../shared/defaults';
 import type { CompanySettings } from '../settings/SettingsPage';
 import { PrintPreview, SalaryPrintFooter, SalaryPrintHeader, Stats, Table } from '../../shared/ui';
 import { useGarmentUnit } from '../../shared/GarmentUnitContext';
+import { compareStaffOrder } from '../../shared/utils';
 
 type AttendancePageProps = {
   employees: Employee[];
@@ -61,7 +62,7 @@ export function AttendancePage({ employees, attendance, setAttendance, company, 
       seenId.add(idKey);
       if (nameKey) seenName.add(nameKey);
       return true;
-    });
+    }).sort(compareStaffOrder);
   }, [employees, multiUnit, unitFilter, salaryTypeFilter]);
 
   const activeEmployees = useMemo(() => uniqueEmployees.filter(e => e.status === 'Active'), [uniqueEmployees]);

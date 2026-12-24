@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import type { InvoiceItem, StockSale, WorkType } from './types';
 
-export const money=(value:number)=>`Rs. ${value.toLocaleString('en-IN')}`;
+export const money=(value:number)=>{
+  const rounded=Math.round((Number(value)||0)*10)/10;
+  return `Rs. ${rounded.toLocaleString('en-IN',{maximumFractionDigits:1})}`;
+};
 export function getApiBaseUrl(): string {
   if (typeof window !== 'undefined') {
     const override = localStorage.getItem('garment_api_url_override');
@@ -71,17 +74,61 @@ export function getStoredTenantId(): string {
   return 'default';
 }
 
-function publishState<T>(key:string,value:T){
-  const tenantId = getStoredTenantId();
-  stateCache.set(`${tenantId}:${key}`,value);
+function paymentMetaKey(): string {
+  return `garment_payment_meta_${getStoredTenantId()}`;
+}
+function savePaymentMeta(items: unknown): void {
+  if (typeof window === 'undefined' || !Array.isArray(items)) return;
   try {
-    if (typeof window !== 'undefined') localStorage.setItem(`garment_data_${tenantId}_${key}`, JSON.stringify(value));
+    const map: Record<string, { advanceAmount?: number; advanceSources?: unknown[]; receiptNo?: string }> = {};
+    for (const row of items as Array<{ id?: string; advanceAmount?: number; advanceSources?: unknown[]; receiptNo?: string }>) {
+      if (!row?.id) continue;
+      if ((row.advanceAmount || 0) > 0 || (row.advanceSources?.length || 0) > 0 || row.receiptNo) {
+        map[row.id] = {
+          ...(row.advanceAmount ? { advanceAmount: row.advanceAmount } : {}),
+          ...(row.advanceSources?.length ? { advanceSources: row.advanceSources } : {}),
+          ...(row.receiptNo ? { receiptNo: row.receiptNo } : {}),
+        };
+      }
+    }
+    localStorage.setItem(paymentMetaKey(), JSON.stringify(map));
   } catch {}
-  stateListeners.get(key)?.forEach(listener=>listener(value));
+}
+function mergePaymentMeta<T>(items: T): T {
+  if (typeof window === 'undefined' || !Array.isArray(items)) return items;
+  try {
+    const raw = localStorage.getItem(paymentMetaKey());
+    if (!raw) return items;
+    const map = JSON.parse(raw) as Record<string, { advanceAmount?: number; advanceSources?: unknown[]; receiptNo?: string }>;
+    return items.map((row: Record<string, unknown>) => {
+      const meta = row?.id ? map[String(row.id)] : undefined;
+      if (!meta) return row;
+      return {
+        ...row,
+        ...(meta.advanceAmount && !row.advanceAmount ? { advanceAmount: meta.advanceAmount } : {}),
+        ...(meta.advanceSources && !row.advanceSources ? { advanceSources: meta.advanceSources } : {}),
+        ...(meta.receiptNo && !row.receiptNo ? { receiptNo: meta.receiptNo } : {}),
+      };
+    }) as unknown as T;
+  } catch {
+    return items;
+  }
+}
+
+function publishState<T>(key:string,value:T){
+  const merged = key === 'garment-invoice-payments' ? mergePaymentMeta(value) : value;
+  const tenantId = getStoredTenantId();
+  stateCache.set(`${tenantId}:${key}`,merged);
+  try {
+    if (typeof window !== 'undefined') localStorage.setItem(`garment_data_${tenantId}_${key}`, JSON.stringify(merged));
+  } catch {}
+  stateListeners.get(key)?.forEach(listener=>listener(merged));
 }
 
 const retailSaveQueues=new Map<string,Promise<void>>();
 const jobSaveQueues=new Map<string,Promise<void>>();
+const inFlightSaves=new Map<string,number>();
+const dirtyLocalKeys=new Set<string>();
 async function saveState<T>(key:string,value:T){
   const tenantId = getStoredTenantId();
   const write=async()=>{
@@ -167,6 +214,8 @@ export function useStoredState<T>(key:string,initialValue:T){
       })
       .then(data=>{
         if(!active || !data)return;
+        const cacheKey=`${tenantId}:${key}`;
+        if((inFlightSaves.get(cacheKey)||0)>0||dirtyLocalKeys.has(cacheKey))return;
         if(!changedLocally.current&&(key!=='garment-retail-ledger'||latest.current===readValue))publishState(key,data);
       })
       .catch(console.error);};
@@ -180,13 +229,23 @@ export function useStoredState<T>(key:string,initialValue:T){
   },[key]);
 
   const updateValue=useCallback<Dispatch<SetStateAction<T>>>(update=>{
+    const tenantId=getStoredTenantId();
+    const cacheKey=`${tenantId}:${key}`;
     changedLocally.current=true;
+    inFlightSaves.set(cacheKey,(inFlightSaves.get(cacheKey)||0)+1);
     const next=typeof update==='function'?(update as (current:T)=>T)(latest.current):update;
     if(key==='garment-retail-ledger'&&typeof window!=='undefined')localStorage.setItem(pendingRetailKey(),JSON.stringify(next));
+    if(key==='garment-invoice-payments')savePaymentMeta(next);
     latest.current=next;
     publishState(key,next);
-    const onError=(error:unknown)=>{console.error(`Unable to save ${key}:`,error);};
+    const onError=(error:unknown)=>{
+      inFlightSaves.set(cacheKey,Math.max(0,(inFlightSaves.get(cacheKey)||1)-1));
+      dirtyLocalKeys.add(cacheKey);
+      console.error(`Unable to save ${key}:`,error);
+    };
     saveState(key,next).then(()=>{
+      inFlightSaves.set(cacheKey,Math.max(0,(inFlightSaves.get(cacheKey)||1)-1));
+      dirtyLocalKeys.delete(cacheKey);
       if(key==='garment-retail-ledger'&&typeof window!=='undefined'){
         if(readPendingRetail()!==JSON.stringify(next))return;
         localStorage.removeItem(pendingRetailKey());
@@ -243,6 +302,25 @@ export const savePdf=async()=>{
   }catch(err){
     console.error('Error in savePdf:',err);
     return false;
+  }finally{
+    setTimeout(cleanupPrintClasses,500);
+  }
+};
+
+export const sharePdfWhatsApp=async(payload?:{filename?:string;phone?:string;message?:string})=>{
+  if(typeof document==='undefined')return{shared:false};
+  document.body.classList.add('printing-preview');
+  try{
+    if(window.threadflow?.sharePdfWhatsApp){
+      const result=await window.threadflow.sharePdfWhatsApp(payload);
+      cleanupPrintClasses();
+      return result||{shared:false};
+    }
+    window.print();
+    return{shared:false};
+  }catch(err){
+    console.error('Error in sharePdfWhatsApp:',err);
+    return{shared:false};
   }finally{
     setTimeout(cleanupPrintClasses,500);
   }
@@ -317,4 +395,52 @@ export function consolidateStockSales(sales: StockSale[]): StockSale[] {
   });
 
   return result.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+}
+
+
+const STAFF_ORDER_KEY_PREFIX = 'garment_staff_order_';
+
+export function getStaffOrderMap(): Record<string, number> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(`${STAFF_ORDER_KEY_PREFIX}${getStoredTenantId()}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveStaffOrderMap(map: Record<string, number>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(`${STAFF_ORDER_KEY_PREFIX}${getStoredTenantId()}`, JSON.stringify(map));
+  } catch {}
+}
+
+export function getEffectiveStaffOrder(
+  emp: { id: string; displayOrder?: number },
+  orderMap: Record<string, number> = getStaffOrderMap(),
+): number | undefined {
+  if (Number.isFinite(emp.displayOrder)) return Number(emp.displayOrder);
+  const stored = orderMap[emp.id];
+  return Number.isFinite(stored) ? Number(stored) : undefined;
+}
+
+export function compareStaffOrder(
+  a: { id: string; displayOrder?: number },
+  b: { id: string; displayOrder?: number },
+): number {
+  const orderMap = getStaffOrderMap();
+  const ea = getEffectiveStaffOrder(a, orderMap);
+  const eb = getEffectiveStaffOrder(b, orderMap);
+  const oa = ea !== undefined ? ea : Number.MAX_SAFE_INTEGER;
+  const ob = eb !== undefined ? eb : Number.MAX_SAFE_INTEGER;
+  if (oa !== ob) return oa - ob;
+  return String(a.id || '').localeCompare(String(b.id || ''), undefined, { numeric: true, sensitivity: 'base' });
+}
+
+export function sortStaffList<T extends { id: string; displayOrder?: number }>(list: T[]): T[] {
+  return [...list].sort(compareStaffOrder);
 }

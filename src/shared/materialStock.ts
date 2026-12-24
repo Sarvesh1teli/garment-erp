@@ -74,14 +74,15 @@ export function moveMaterialStock(rows:MaterialRow[],name:string,subcategory:str
   });
 }
 
-export function editMaterialVariant(rows:MaterialRow[],original:MaterialRow,draft:{code:string;name:string;subcategory:string;unit:string;packUnit?:string;packSize?:number},history:readonly (readonly string[])[]):MaterialRow[]{
+export function editMaterialVariant(rows:MaterialRow[],original:MaterialRow,draft:{code:string;name:string;subcategory:string;unit:string;packUnit?:string;packSize?:number;allowUnitChange?:boolean;allowRename?:boolean},history:readonly (readonly string[])[]):MaterialRow[]{
   const current=rows.find(row=>materialKey(row[1],row[2])===materialKey(original[1],original[2]));
   if(!current)throw Error('This material subcategory is no longer available.');
   const code=draft.code.trim(),name=draft.name.trim(),subcategory=draft.subcategory.trim()||'-',unit=draft.unit.trim();
   if(!code||!name||!unit)throw Error('Enter item code, name and unit.');
   const used=history.filter(row=>row[2]===current[1]);
-  if(used.length&&(name!==current[1]||unit!==current[3]))throw Error('Item name and unit are linked to stock history. Keep their recorded values.');
-  if(used.some(row=>row[3]===current[2]||row[3]==='-')&&subcategory!==current[2])throw Error('This subcategory is linked to stock history. Keep its recorded name.');
+  if(used.length&&name!==current[1]&&!draft.allowRename)throw Error('Item name is linked to stock history. Keep its recorded name.');
+  if(used.length&&unit!==current[3]&&!draft.allowUnitChange)throw Error('Item name and unit are linked to stock history. Keep their recorded values.');
+  if(used.some(row=>row[3]===current[2]||row[3]==='-')&&subcategory!==current[2]&&!draft.allowRename)throw Error('This subcategory is linked to stock history. Keep its recorded name.');
   const family=rows.filter(row=>row[1]===current[1]);
   if(unit!==current[3])for(const row of family)validateMaterialQuantity(Number(row[4]),unit);
   const packUnit=(draft.packUnit!==undefined?draft.packUnit:(current[5]||'')).trim();

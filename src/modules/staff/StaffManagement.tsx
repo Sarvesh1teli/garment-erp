@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, Download, Eye, IndianRupee, Plus, Printer, Save, Upload, Users, Edit, Trash2, X, Search, RotateCcw } from 'lucide-react';
 import type { CompanySettings } from '../settings/SettingsPage';
@@ -7,6 +7,7 @@ import { defaultCompanySettings, defaultGarmentUnitSettings } from '../../shared
 import { CompanyPrintHeader, PrintPreview } from '../../shared/ui';
 import { VoiceStaffEntryButton } from '../../shared/VoiceStaffEntryButton';
 import { useGarmentUnit } from '../../shared/GarmentUnitContext';
+import { compareStaffOrder, getEffectiveStaffOrder, getStaffOrderMap, saveStaffOrderMap } from '../../shared/utils';
 import { getStoredGeminiApiKey, setStoredGeminiApiKey } from '../../shared/voiceWorkEntry';
 import {
   exportStaffToExcel,
@@ -47,6 +48,7 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
   const [appliedName, setAppliedName] = useState('');
   const [appliedKeyword, setAppliedKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState<'All'|'Active'|'Inactive'|'Left'>('All');
+  const [salaryTypeFilter, setSalaryTypeFilter] = useState<'All'|SalaryType>('All');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [savedPopup, setSavedPopup] = useState<{ title: string; message: string } | null>(null);
@@ -57,6 +59,26 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
   const [staffSort, setStaffSort] = useState<{ key: 'id' | 'name' | 'type' | 'mobile' | 'salaryType' | 'joiningDate' | 'status'; dir: 1 | -1 } | null>(null);
   const [openStaffAction, setOpenStaffAction] = useState<string | null>(null);
   const [dropdownPos, setDropdownPos] = useState<{ top: number; left: number } | null>(null);
+  const [moreStaffMenu, setMoreStaffMenu] = useState<{ top: number; left: number } | null>(null);
+  const [compactStaffActions, setCompactStaffActions] = useState(false);
+  const filterBarRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = filterBarRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const check = () => setCompactStaffActions(el.clientWidth > 0 && el.clientWidth < 1040);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!moreStaffMenu) return;
+    const close = () => setMoreStaffMenu(null);
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMoreStaffMenu(null); };
+    window.addEventListener('click', close);
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('click', close); window.removeEventListener('keydown', onKey); };
+  }, [moreStaffMenu]);
   const [showPrintStaff, setShowPrintStaff] = useState(false);
   const [importStaffModal, setImportStaffModal] = useState<{
     fileDataUrl: string;
@@ -171,6 +193,7 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
     setAppliedName('');
     setAppliedKeyword('');
     setStatusFilter('All');
+    setSalaryTypeFilter('All');
     setRoleFilter('All');
     setUnitFilter('All');
     setPage(1);
@@ -235,6 +258,7 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
     const kQuery = (appliedKeyword || keywordFilter).trim().toLowerCase();
     return employees.filter(e => {
       if (statusFilter !== 'All' && e.status !== statusFilter) return false;
+      if (salaryTypeFilter !== 'All' && (e.salaryType || 'Piece Rate') !== salaryTypeFilter) return false;
       if (roleFilter !== 'All' && (e.type || 'Staff') !== roleFilter) return false;
       if (multiUnit && unitFilter !== 'All') {
         if (unitFilter === '__unassigned__') { if (e.unit) return false; }
@@ -247,14 +271,14 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
       }
       return true;
     });
-  }, [employees, statusFilter, roleFilter, appliedName, nameFilter, appliedKeyword, keywordFilter, multiUnit, unitFilter]);
+  }, [employees, statusFilter, salaryTypeFilter, roleFilter, appliedName, nameFilter, appliedKeyword, keywordFilter, multiUnit, unitFilter]);
 
   useEffect(() => {
     if (!multiUnit && unitFilter !== 'All') setUnitFilter('All');
   }, [multiUnit, unitFilter]);
 
   const sortedEmployees = useMemo(() => {
-    if (!staffSort) return visibleEmployees;
+    if (!staffSort) return [...visibleEmployees].sort(compareStaffOrder);
     return [...visibleEmployees].sort((a, b) => {
       const av = staffSort.key === 'salaryType' ? (a.salaryType || 'Piece Rate') : String(a[staffSort.key] || '');
       const bv = staffSort.key === 'salaryType' ? (b.salaryType || 'Piece Rate') : String(b[staffSort.key] || '');
@@ -271,10 +295,52 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
   }),[employees,multiUnit,unitFilter]);
   const unitEmployeeIds=useMemo(()=>new Set(unitEmployees.map(e=>e.id)),[unitEmployees]);
   const active=unitEmployees.filter(e=>e.status==='Active').length;
-  useEffect(()=>setPage(1),[appliedName,appliedKeyword,nameFilter,keywordFilter,statusFilter,roleFilter,pageSize]);
+  useEffect(()=>setPage(1),[appliedName,appliedKeyword,nameFilter,keywordFilter,statusFilter,salaryTypeFilter,roleFilter,pageSize]);
   useEffect(()=>{if(page>totalPages)setPage(totalPages)},[page,totalPages]);
   
-  const updateEmployee=(id:string,changes:Partial<StaffEmployee>)=>setEmployees(current=>current.map(e=>e.id===id?{...e,...changes}:e));
+  const updateEmployee=(id:string,changes:Partial<StaffEmployee>)=>{
+    if (changes.displayOrder !== undefined) {
+      const nextMap = { ...getStaffOrderMap(), [id]: Number(changes.displayOrder) };
+      saveStaffOrderMap(nextMap);
+    }
+    setEmployees(current=>current.map(e=>e.id===id?{...e,...changes}:e));
+  };
+
+  const moveEmployeeOrder = (empId: string, dir: -1 | 1) => {
+    setStaffSort(null);
+    setEmployees(current => {
+      const orderMap = getStaffOrderMap();
+      const ordered = [...current].sort(compareStaffOrder).map((e, i) => ({
+        ...e,
+        displayOrder: getEffectiveStaffOrder(e, orderMap) ?? i + 1,
+      }));
+      const idx = ordered.findIndex(e => e.id === empId);
+      const target = idx + dir;
+      if (idx < 0 || target < 0 || target >= ordered.length) return current;
+      const tmp = ordered[idx].displayOrder;
+      ordered[idx].displayOrder = ordered[target].displayOrder;
+      ordered[target].displayOrder = tmp;
+      if (ordered[idx].displayOrder === ordered[target].displayOrder) {
+        ordered[idx].displayOrder = target + 1;
+        ordered[target].displayOrder = idx + 1;
+      }
+      const nextMap: Record<string, number> = { ...orderMap };
+      for (const item of ordered) nextMap[item.id] = item.displayOrder;
+      saveStaffOrderMap(nextMap);
+      return current.map(e => ({ ...e, displayOrder: nextMap[e.id] }));
+    });
+  };
+
+  const resetStaffOrder = () => {
+    setStaffSort(null);
+    setEmployees(current => {
+      const byId = [...current].sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true, sensitivity: 'base' }));
+      const nextMap: Record<string, number> = {};
+      byId.forEach((e, i) => { nextMap[e.id] = i + 1; });
+      saveStaffOrderMap(nextMap);
+      return current.map(e => ({ ...e, displayOrder: nextMap[e.id] }));
+    });
+  };
   
   const saveEmployeeRow=(emp:StaffEmployee)=>{
     setEmployees(current=>current.map(e=>e.id===emp.id?{...emp}:e));
@@ -333,105 +399,159 @@ export function StaffManagement({employees,setEmployees,workTypes,advances,activ
 
   return <section className="content">
 
-    <div className="filterbar labour-filter" style={{ flexDirection: 'column', alignItems: 'stretch', gap: '10px' }}>
-      <div style={{ display: 'flex', flexWrap: 'nowrap', gap: '10px', alignItems: 'flex-end', width: '100%' }}>
-        <label style={{ flex: '1 1 0', minWidth: 0 }}>
-          Staff Name
-          <input
-            value={nameFilter}
-            onChange={e => setNameFilter(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') handleSearch(); }}
-            placeholder="Filter by name"
-            style={{ width: '100%', minWidth: 0 }}
-          />
+    <div ref={filterBarRef} className="filterbar labour-filter" style={{ display: 'flex', flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'flex-end', gap: '8px', width: '100%' }}>
+      <label style={{ flex: '0 1 180px', minWidth: 135 }}>
+        Search Staff
+        <input
+          value={keywordFilter}
+          onChange={e => setKeywordFilter(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') handleSearch(); }}
+          placeholder="Name, ID or mobile"
+          style={{ width: '100%', minWidth: 0, height: 37 }}
+        />
+      </label>
+      {multiUnit && !activeUnit && (
+        <label style={{ flex: '0 1 140px', minWidth: 115 }}>
+          Garment Unit
+          <select value={unitFilter} onChange={e => setUnitFilter(e.target.value)} style={{ width: '100%', minWidth: 0, height: 37 }}>
+            <option value="All">All Units</option>
+            {unitOptions.map(u => <option key={u} value={u}>{u}</option>)}
+            <option value="__unassigned__">Unassigned</option>
+          </select>
         </label>
-        <label style={{ flex: '1 1 0', minWidth: 0 }}>
-          Search ID / Mobile
-          <input
-            value={keywordFilter}
-            onChange={e => setKeywordFilter(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') handleSearch(); }}
-            placeholder="ID or mobile"
-            style={{ width: '100%', minWidth: 0 }}
-          />
-        </label>
-        {multiUnit && !activeUnit && (
-          <label style={{ flex: '1.1 1 0', minWidth: 0 }}>
-            Garment Unit
-            <select value={unitFilter} onChange={e => setUnitFilter(e.target.value)} style={{ width: '100%', minWidth: 0 }}>
-              <option value="All">All Units</option>
-              {unitOptions.map(u => <option key={u} value={u}>{u}</option>)}
-              <option value="__unassigned__">Unassigned</option>
-            </select>
-          </label>
+      )}
+      <label style={{ flex: '0 1 130px', minWidth: 112 }}>
+        Role / Type
+        <select value={roleFilter} onChange={e => { setRoleFilter(e.target.value); setPage(1); }} style={{ width: '100%', minWidth: 0, height: 37, whiteSpace: 'nowrap', padding: '0 22px 0 10px' }}>
+          <option value="All">All Roles</option>
+          {roleFilterOptions.map(role => <option key={role} value={role}>{role}</option>)}
+        </select>
+      </label>
+      <label style={{ flex: '0 1 120px', minWidth: 105 }}>
+        Status
+        <select value={statusFilter} onChange={e => { setStatusFilter(e.target.value as 'All'|'Active'|'Inactive'|'Left'); setPage(1); }} style={{ width: '100%', minWidth: 0, height: 37, whiteSpace: 'nowrap', padding: '0 22px 0 10px' }}>
+          <option value="All">All Status</option>
+          <option value="Active">Active</option>
+          <option value="Inactive">Inactive</option>
+          <option value="Left">Left</option>
+        </select>
+      </label>
+      <label style={{ flex: '0 1 140px', minWidth: 122 }}>
+        Salary Type
+        <select value={salaryTypeFilter} onChange={e => { setSalaryTypeFilter(e.target.value as 'All'|SalaryType); setPage(1); }} style={{ width: '100%', minWidth: 0, height: 37, whiteSpace: 'nowrap', padding: '0 22px 0 10px' }}>
+          <option value="All">All Types</option>
+          <option value="Piece Rate">Piece Rate</option>
+          <option value="Fixed Monthly">Fixed Monthly</option>
+          <option value="Daily Wage">Daily Wage</option>
+        </select>
+      </label>
+      <button type="button" className="primary" onClick={handleSearch} style={{ margin: 0, whiteSpace: 'nowrap', flexShrink: 0 }} title="Search staff records">
+        <Search size={15} /> Search
+      </button>
+      <button type="button" className="outline" onClick={handleClear} style={{ margin: 0, whiteSpace: 'nowrap', flexShrink: 0 }} title="Clear all filters">
+        <RotateCcw size={14} /> Clear
+      </button>
+      <div style={{ marginLeft: 'auto', display: 'flex', gap: '6px', alignItems: 'center', flexShrink: 0 }}>
+        {!compactStaffActions ? (
+          <>
+            <button type="button" className="outline" onClick={() => exportStaffToExcel(sortedEmployees)} style={{ margin: 0, whiteSpace: 'nowrap' }} title="Download staff list as Excel">
+              <Download size={15} /> Download
+            </button>
+            <button type="button" className="outline" onClick={openImportStaffModal} style={{ margin: 0, whiteSpace: 'nowrap' }} title="Import staff from Image, PDF, Excel, or CSV">
+              <Upload size={15} /> Import Staff
+            </button>
+            <button type="button" className="outline" onClick={() => setShowPrintStaff(true)} style={{ margin: 0, whiteSpace: 'nowrap' }} title="Print staff directory">
+              <Printer size={15} /> Print
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="outline dropdown-trigger"
+            onClick={e => {
+              e.stopPropagation();
+              const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+              setMoreStaffMenu(cur => cur ? null : { top: rect.bottom + 4, left: Math.max(8, rect.right - 165) });
+            }}
+            style={{ margin: 0, whiteSpace: 'nowrap' }}
+            title="Download, Import, Print"
+          >
+            More <span className="dropdown-arrow" />
+          </button>
         )}
-        <label style={{ flex: '0.9 1 0', minWidth: 0 }}>
-          Role / Type
-          <select value={roleFilter} onChange={e => { setRoleFilter(e.target.value); setPage(1); }} style={{ width: '100%', minWidth: 0 }}>
-            <option value="All">All Roles</option>
-            {roleFilterOptions.map(role => <option key={role} value={role}>{role}</option>)}
-          </select>
-        </label>
-        <label style={{ flex: '0.85 1 0', minWidth: 0 }}>
-          Status
-          <select value={statusFilter} onChange={e => { setStatusFilter(e.target.value as 'All'|'Active'|'Inactive'|'Left'); setPage(1); }} style={{ width: '100%', minWidth: 0 }}>
-            <option value="All">All Status</option>
-            <option value="Active">Active</option>
-            <option value="Inactive">Inactive</option>
-            <option value="Left">Left</option>
-          </select>
-        </label>
-        <button type="button" className="primary" onClick={handleSearch} style={{ margin: 0, whiteSpace: 'nowrap', flexShrink: 0 }} title="Search staff records">
-          <Search size={15} /> Search
-        </button>
-        <button type="button" className="outline" onClick={handleClear} style={{ margin: 0, whiteSpace: 'nowrap', flexShrink: 0 }} title="Clear all filters">
-          <RotateCcw size={14} /> Clear
-        </button>
-      </div>
-      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-        <button type="button" className="outline" onClick={() => exportStaffToExcel(sortedEmployees)} style={{ margin: 0, whiteSpace: 'nowrap' }} title="Download staff list as Excel">
-          <Download size={15} /> Download
-        </button>
-        <button type="button" className="outline" onClick={openImportStaffModal} style={{ margin: 0, whiteSpace: 'nowrap' }} title="Import staff from Image, PDF, Excel, or CSV">
-          <Upload size={15} /> Import Staff
-        </button>
-        <button type="button" className="outline" onClick={() => setShowPrintStaff(true)} style={{ margin: 0, whiteSpace: 'nowrap' }} title="Print staff directory">
-          <Printer size={15} /> Print
-        </button>
         <button type="button" className="primary" onClick={openAddModal} style={{ margin: 0, whiteSpace: 'nowrap' }} title="Add new staff">
           <Plus size={16} /> Add Staff
         </button>
       </div>
     </div>
+    {moreStaffMenu && createPortal(
+      <div className="dropdown-menu material-item-action-menu" role="menu" style={{ position: 'fixed', top: moreStaffMenu.top, left: moreStaffMenu.left, zIndex: 18000 }} onClick={e => e.stopPropagation()}>
+        <button type="button" role="menuitem" className="dropdown-item" onClick={() => { setMoreStaffMenu(null); exportStaffToExcel(sortedEmployees); }}>
+          <Download size={14} /> Download
+        </button>
+        <button type="button" role="menuitem" className="dropdown-item" onClick={() => { setMoreStaffMenu(null); openImportStaffModal(); }}>
+          <Upload size={14} /> Import Staff
+        </button>
+        <button type="button" role="menuitem" className="dropdown-item" onClick={() => { setMoreStaffMenu(null); setShowPrintStaff(true); }}>
+          <Printer size={14} /> Print
+        </button>
+      </div>,
+      document.body
+    )}
       
       <div className="metrics"><Metric title="Total Staff" value={String(unitEmployees.length)} note={`${active} active`} icon={<Users/>} tone="blue"/><Metric title="Active Staff" value={String(active)} note="available for entries" icon={<Users/>} tone="purple"/><Metric title="Inactive / Left" value={String(unitEmployees.filter(e=>e.status!=='Active').length)} note="not shown as active" icon={<AlertTriangle/>} tone="orange"/><Metric title="Pending Advances" value={money(advances.filter(a=>unitEmployeeIds.has(a.employeeId)).reduce((a,b)=>a+b.amount,0))} note="before recoveries" icon={<IndianRupee/>} tone="green"/></div>
       
       <article className="card jobs module-table staff-master-table">
-        <div className="cardhead"><div><h2>Staff master</h2><p>Configure salary type (Piece Rate, Fixed Monthly, Daily Wage) and click Edit or Save to update staff records.</p></div></div>
+        <div className="cardhead">
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: '12px', flexWrap: 'wrap' }}>
+            <h2 style={{ margin: 0, whiteSpace: 'nowrap' }}>Staff master</h2>
+            <p style={{ margin: 0 }}>Set display order (# / ▲▼) and salary type; applies across Attendance and Work Entry.</p>
+          </div>
+          <button type="button" className="outline" style={{ margin: 0, whiteSpace: 'nowrap', fontSize: 12, padding: '5px 10px' }} onClick={resetStaffOrder} title="Reset order to EMP-001, EMP-002...">
+            ↺ Reset Order
+          </button>
+        </div>
         <div style={{ overflowX: 'auto', width: '100%' }}>
         <table style={{ width: '100%', minWidth: 0, fontSize: 12 }}>
           <thead>
             <tr>
+              <th style={{ whiteSpace: 'nowrap', padding: '9px 10px' }}>ORDER</th>
               {([['ID', 'id'], ['STAFF', 'name'], ['ROLE', 'type'], ['MOBILE', 'mobile'], ['SALARY TYPE', 'salaryType']] as const).map(([label, key]) => (
-                <th key={label} style={{ whiteSpace: 'nowrap', padding: '9px 6px' }}><button type="button" className="table-sort-button" onClick={() => { setStaffSort(cur => ({ key, dir: cur?.key === key && cur.dir === 1 ? -1 : 1 })); setPage(1); }}>{label}<span aria-hidden="true">{staffSort?.key === key ? (staffSort.dir === 1 ? ' ↑' : ' ↓') : ' ↕'}</span></button></th>
+                <th key={label} style={{ whiteSpace: 'nowrap', padding: '9px 10px' }}><button type="button" className="table-sort-button" onClick={() => { setStaffSort(cur => ({ key, dir: cur?.key === key && cur.dir === 1 ? -1 : 1 })); setPage(1); }}>{label}<span aria-hidden="true">{staffSort?.key === key ? (staffSort.dir === 1 ? ' ↑' : ' ↓') : ' ↕'}</span></button></th>
               ))}
-              <th style={{ whiteSpace: 'nowrap', padding: '9px 6px' }}>RATE</th>
-              {multiUnit && <th style={{ whiteSpace: 'nowrap', padding: '9px 6px' }}>UNIT</th>}
-              <th style={{ whiteSpace: 'nowrap', padding: '9px 8px', position: 'sticky', right: 0, zIndex: 3, background: '#225da5', color: '#fff', boxShadow: '-5px 0 8px -7px #456078' }}>ACTIONS</th>
+              <th style={{ whiteSpace: 'nowrap', padding: '9px 10px' }}>RATE</th>
+              {multiUnit && <th style={{ whiteSpace: 'nowrap', padding: '9px 10px' }}>UNIT</th>}
+              <th style={{ whiteSpace: 'nowrap', padding: '9px 10px', textAlign: 'right', position: 'sticky', right: 0, zIndex: 3, background: '#225da5', color: '#fff', boxShadow: '-5px 0 8px -7px #456078' }}>ACTIONS</th>
             </tr>
           </thead>
           <tbody>
-            {pageEmployees.map(e=>{
+            {pageEmployees.map((e, rowIdx)=>{
               const st=e.salaryType||'Piece Rate';
+              const globalIdx = (page - 1) * pageSize + rowIdx;
+              const orderVal = getEffectiveStaffOrder(e) ?? globalIdx + 1;
               return <tr key={e.id}>
-                <td style={{ whiteSpace: 'nowrap', padding: '8px 6px' }}><strong>{e.id}</strong></td>
-                <td style={{ padding: '8px 6px', whiteSpace: 'nowrap' }}><strong>{e.name}</strong></td>
-                <td style={{ padding: '8px 6px' }}><select className="status-select" style={{ maxWidth: 98, padding: '4px 6px' }} value={e.type || 'Staff'} onChange={event => updateEmployee(e.id, { type: event.target.value })}>{Array.from(new Set<string>([...STAFF_ROLES, e.type || 'Staff'])).map(role => <option key={role} value={role}>{role}</option>)}</select></td>
-                <td style={{ whiteSpace: 'nowrap', padding: '8px 6px' }}>{e.mobile||'-'}</td>
-                <td style={{ padding: '8px 6px' }}><select className="status-select" style={{ maxWidth: 108, padding: '4px 6px' }} value={st} onChange={event=>updateEmployee(e.id,{salaryType:event.target.value as SalaryType})}><option value="Piece Rate">Piece Rate</option><option value="Fixed Monthly">Fixed Monthly</option><option value="Daily Wage">Daily Wage</option></select></td>
-                <td style={{ padding: '8px 6px' }}>{st==='Fixed Monthly'?<input type="number" style={{width:'68px',padding:'4px 6px',border:'1px solid #dfe5e2',borderRadius:'6px'}} value={e.monthlySalary||0} onChange={event=>updateEmployee(e.id,{monthlySalary:Number(event.target.value)})} placeholder="Monthly"/>:st==='Daily Wage'?<input type="number" style={{width:'68px',padding:'4px 6px',border:'1px solid #dfe5e2',borderRadius:'6px'}} value={e.dailyRate||0} onChange={event=>updateEmployee(e.id,{dailyRate:Number(event.target.value)})} placeholder="Daily"/>:<span style={{whiteSpace:'nowrap'}}>Work Entries</span>}</td>
-                {multiUnit && <td style={{ padding: '8px 6px' }}><select className="status-select" style={{ maxWidth: 128, padding: '4px 6px' }} value={e.unit || ''} onChange={event => updateEmployee(e.id, { unit: event.target.value || undefined })}><option value="">Unassigned</option>{unitOptions.map(u => <option key={u} value={u}>{u}</option>)}</select></td>}
-                <td style={{ whiteSpace: 'nowrap', padding: '8px 8px', position: 'sticky', right: 0, zIndex: 2, background: '#fff', boxShadow: '-5px 0 8px -7px #456078' }}>
+                <td style={{ whiteSpace: 'nowrap', padding: '8px 8px' }}>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <input
+                      type="number"
+                      min={1}
+                      aria-label={`Display order for ${e.name}`}
+                      style={{ width: 46, padding: '3px 5px', border: '1px solid #cbd5e1', borderRadius: 6, textAlign: 'center', fontWeight: 700, fontSize: 12 }}
+                      value={orderVal}
+                      onChange={event => updateEmployee(e.id, { displayOrder: Math.max(1, Number(event.target.value) || 1) })}
+                    />
+                    <button type="button" className="outline" style={{ padding: '2px 5px', minHeight: 24, fontSize: 10 }} disabled={globalIdx === 0} onClick={() => moveEmployeeOrder(e.id, -1)} title="Move up">▲</button>
+                    <button type="button" className="outline" style={{ padding: '2px 5px', minHeight: 24, fontSize: 10 }} disabled={globalIdx === sortedEmployees.length - 1} onClick={() => moveEmployeeOrder(e.id, 1)} title="Move down">▼</button>
+                  </div>
+                </td>
+                <td style={{ whiteSpace: 'nowrap', padding: '8px 10px' }}><strong>{e.id}</strong></td>
+                <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}><strong>{e.name}</strong></td>
+                <td style={{ padding: '8px 10px' }}><select className="status-select" style={{ minWidth: 118, padding: '4px 8px' }} value={e.type || 'Staff'} onChange={event => updateEmployee(e.id, { type: event.target.value })}>{Array.from(new Set<string>([...STAFF_ROLES, e.type || 'Staff'])).map(role => <option key={role} value={role}>{role}</option>)}</select></td>
+                <td style={{ whiteSpace: 'nowrap', padding: '8px 10px' }}>{e.mobile||'-'}</td>
+                <td style={{ padding: '8px 10px' }}><select className="status-select" style={{ minWidth: 124, padding: '4px 8px' }} value={st} onChange={event=>updateEmployee(e.id,{salaryType:event.target.value as SalaryType})}><option value="Piece Rate">Piece Rate</option><option value="Fixed Monthly">Fixed Monthly</option><option value="Daily Wage">Daily Wage</option></select></td>
+                <td style={{ padding: '8px 10px' }}>{st==='Fixed Monthly'?<input type="number" style={{width:'86px',padding:'4px 8px',border:'1px solid #dfe5e2',borderRadius:'6px'}} value={e.monthlySalary||0} onChange={event=>updateEmployee(e.id,{monthlySalary:Number(event.target.value)})} placeholder="Monthly"/>:st==='Daily Wage'?<input type="number" style={{width:'86px',padding:'4px 8px',border:'1px solid #dfe5e2',borderRadius:'6px'}} value={e.dailyRate||0} onChange={event=>updateEmployee(e.id,{dailyRate:Number(event.target.value)})} placeholder="Daily"/>:<span style={{whiteSpace:'nowrap',color:'#475569'}}>Work Entries</span>}</td>
+                {multiUnit && <td style={{ padding: '8px 10px' }}><select className="status-select" style={{ minWidth: 128, padding: '4px 8px' }} value={e.unit || ''} onChange={event => updateEmployee(e.id, { unit: event.target.value || undefined })}><option value="">Unassigned</option>{unitOptions.map(u => <option key={u} value={u}>{u}</option>)}</select></td>}
+                <td style={{ whiteSpace: 'nowrap', padding: '8px 10px', textAlign: 'right', position: 'sticky', right: 0, zIndex: 2, background: '#fff', boxShadow: '-5px 0 8px -7px #456078' }}>
                   <div className="dropdown-action-cell">
                     <button
                       className="outline mini-action dropdown-trigger"

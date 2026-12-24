@@ -140,12 +140,14 @@ export async function extractWorkRatesFromImage(
 }
 
 export type ExtractedWorkSheetRow = {
+  date: string;
   employeeId: string;
   employeeName: string;
   workTypeId: string;
   workTypeLabel: string;
   quantity: number;
   remarks: string;
+  highQty?: boolean;
 };
 
 export async function extractWorkSheetEntriesFromImage(
@@ -153,6 +155,7 @@ export async function extractWorkSheetEntriesFromImage(
   employees: Array<{ id: string; name: string }>,
   workTypes: Array<{ id: string; code?: string; name: string }>,
   explicitApiKey?: string,
+  defaultDate?: string,
 ): Promise<ExtractedWorkSheetRow[]> {
   const apiKey = (explicitApiKey ?? getStoredGeminiApiKey()).trim();
   if (!apiKey) {
@@ -162,15 +165,21 @@ export async function extractWorkSheetEntriesFromImage(
   if (!m) throw new Error('Upload a valid PNG, JPG, or PDF file.');
   const [, mimeType, base64Data] = m;
 
+  const fallbackDate = /^\d{4}-\d{2}-\d{2}$/.test(String(defaultDate || ''))
+    ? String(defaultDate)
+    : new Date().toISOString().slice(0, 10);
   const staffRef = employees.map(e => `${e.id}: ${e.name}`).join(', ');
   const workRef = workTypes.map(w => `${w.code || w.id}: ${w.name}`).join(', ');
   const prompt = [
-    'Read this filled Daily Work Entry Sheet photo and extract every non-zero handwritten quantity.',
+    'Read this filled Daily Work Entry Sheet photo/PDF and extract every non-zero handwritten work entry.',
+    `Default date if a date header is not visible: ${fallbackDate}`,
     `Known Staff: ${staffRef}`,
     `Known Work Types: ${workRef}`,
     'Return ONLY valid JSON with this exact shape:',
-    '{"entries":[{"employeeId":"EMP-001","employeeName":"...","workCode":"...","workName":"...","quantity":25,"remarks":""}]}',
+    '{"entries":[{"date":"YYYY-MM-DD","employeeId":"EMP-001","employeeName":"...","workCode":"...","workName":"...","quantity":25,"remarks":""}]}',
     'Rules:',
+    '- Dates on the sheet are in Indian DD/MM/YYYY or DD-MM-YYYY format (DAY first, MONTH second). Always output YYYY-MM-DD (e.g. 05/12/2026 -> "2026-12-05").',
+    '- If a cell has multiple CODE:QTY pairs (e.g. "16:77, 4:40" or "WK016:77"), output one JSON entry per operation.',
     '- Only include rows/slots with a positive numeric quantity > 0.',
     '- Match employeeId and workCode/workName to the Known Staff and Known Work Types lists whenever possible.',
   ].join('\n');
@@ -205,6 +214,7 @@ export async function extractWorkSheetEntriesFromImage(
     body?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('') || '';
   let parsed: {
     entries?: Array<{
+      date?: unknown;
       employeeId?: unknown;
       employeeName?: unknown;
       workCode?: unknown;
@@ -236,18 +246,31 @@ export async function extractWorkSheetEntriesFromImage(
         employees.find(e => e.name.trim().toLowerCase() === empNameRaw) ||
         employees.find(e => empNameRaw && e.name.toLowerCase().includes(empNameRaw));
       const codeRaw = String(row?.workCode || '').trim().toLowerCase();
+      const codeNum = codeRaw.replace(/^(work|wrk|wk)[-\s]*/i, '').replace(/^0+/, '');
       const workNameRaw = String(row?.workName || '').trim().toLowerCase();
       const wt =
         workTypes.find(w => (w.code || '').toLowerCase() === codeRaw || w.id.toLowerCase() === codeRaw) ||
+        (codeNum
+          ? workTypes.find(
+              w =>
+                (w.code || '').toLowerCase().replace(/^(work|wrk|wk)[-\s]*/i, '').replace(/^0+/, '') === codeNum,
+            )
+          : undefined) ||
         workTypes.find(w => w.name.trim().toLowerCase() === workNameRaw) ||
         workTypes.find(w => workNameRaw && w.name.toLowerCase().includes(workNameRaw));
+      const rowDate = /^\d{4}-\d{2}-\d{2}$/.test(String(row?.date || ''))
+        ? String(row?.date)
+        : fallbackDate;
+      const roundedQty = Math.round(qty * 100) / 100;
       return {
+        date: rowDate,
         employeeId: emp?.id || '',
         employeeName: emp?.name || String(row?.employeeName || row?.employeeId || ''),
         workTypeId: wt?.id || '',
         workTypeLabel: wt ? `${wt.code || ''} ${wt.name}`.trim() : String(row?.workName || row?.workCode || ''),
-        quantity: Math.round(qty * 100) / 100,
+        quantity: roundedQty,
         remarks: String(row?.remarks || '').trim(),
+        highQty: roundedQty >= 5000,
       };
     })
     .filter((row): row is ExtractedWorkSheetRow => row !== null);

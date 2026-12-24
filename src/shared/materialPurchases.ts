@@ -1,4 +1,4 @@
-import { materialKey, moveMaterialStock, type MaterialRow } from './materialStock';
+import { materialKey, moveMaterialStock, validateMaterialQuantity, type MaterialRow } from './materialStock';
 import { currentFinancialYear } from './financialYear';
 
 export type PurchasePayment={id:string;date:string;amount:number;mode:string;expenseId?:string;expenseNumber?:string;proofFile?:string;proofFileName?:string};
@@ -22,6 +22,25 @@ export function correctPurchaseRate(purchase:MaterialPurchase,rate:number,reason
   if(total<purchasePaid(purchase))throw Error('The corrected total cannot be below payments already recorded.');
   if(rate===purchase.rate)return purchase;
   return {...purchase,rate,total,rateChanges:[...(purchase.rateChanges||[]),{at:new Date().toISOString(),before:purchase.rate,after:rate,reason:reason.trim()}]};
+}
+export function correctPurchaseEntry(purchase:MaterialPurchase,quantity:number,rate:number,reason:string,availableStock:number){
+  if(!Number.isFinite(quantity)||quantity<=0)throw Error('Enter a positive purchase quantity.');
+  validateMaterialQuantity(quantity,purchase.unit);
+  if(!Number.isFinite(rate)||rate<=0||Math.abs(rate*100-Math.round(rate*100))>0.000001)throw Error('Enter a positive rate with up to two decimals.');
+  if(!reason.trim())throw Error('Enter a reason for this correction.');
+  const delta=quantity-purchase.quantity;
+  if(delta<0&&availableStock+delta<0)throw Error(`Only ${availableStock} ${purchase.unit} available in stock. Cannot reduce quantity by ${Math.abs(delta)} ${purchase.unit}.`);
+  const total=Math.round(quantity*rate*100)/100;
+  if(total<purchasePaid(purchase))throw Error('The corrected total cannot be below payments already recorded.');
+  const nextPackQty=purchase.packUnit&&purchase.packQuantity&&purchase.quantity>0?Math.round((quantity/(purchase.quantity/purchase.packQuantity))*10000)/10000:undefined;
+  return {
+    ...purchase,
+    quantity,
+    rate,
+    total,
+    ...(nextPackQty?{packQuantity:nextPackQty,packRate:Math.round((total/nextPackQty)*100)/100}:{}),
+    ...(rate!==purchase.rate?{rateChanges:[...(purchase.rateChanges||[]),{at:new Date().toISOString(),before:purchase.rate,after:rate,reason:reason.trim()}]}:{}),
+  };
 }
 export const purchasePaid=(purchase:MaterialPurchase)=>Math.round(purchase.payments.reduce((sum,row)=>sum+row.amount,0)*100)/100;
 export const purchasePending=(purchase:MaterialPurchase)=>Math.max(0,Math.round((purchase.total-purchasePaid(purchase))*100)/100);

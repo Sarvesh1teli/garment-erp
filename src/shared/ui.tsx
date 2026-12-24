@@ -1,9 +1,9 @@
 import { displayDate } from './dateDisplay';
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Camera, Factory, IndianRupee, Printer, Save, Scissors, ShieldAlert, StopCircle, Users, X } from 'lucide-react';
+import { AlertTriangle, Camera, Factory, IndianRupee, Printer, Save, Scissors, Share2, ShieldAlert, StopCircle, Users, X } from 'lucide-react';
 import type { CompanySettings } from '../modules/settings/SettingsPage';
-import { cleanupPrintClasses, printPage, savePdf, API_BASE_URL } from './utils';
+import { cleanupPrintClasses, printPage, savePdf, sharePdfWhatsApp, API_BASE_URL } from './utils';
 import { QRCodeSVG } from 'qrcode.react';
 import type { Html5Qrcode } from 'html5-qrcode';
 
@@ -184,6 +184,7 @@ export function GarmentPrintHeader({company,garment}:{company:CompanySettings;ga
 export function SalaryPrintFooter(){return <div className="salary-print-footer"><img className="footer-threadflow-logo" src="./threadflow-logo.png" alt="ThreadFlow logo"/><div className="footer-text"><span>Powered by <strong>Teli Threadflow</strong></span><span>Contact: 9880306309</span></div></div>}
 export function PrintPreview({doc,onClose,extra}:{doc:React.ReactNode;onClose:()=>void;extra?:React.ReactNode}){
   const [saveStatus,setSaveStatus]=useState<string>('');
+  const [sharingPdf,setSharingPdf]=useState<boolean>(false);
   const handleClose=useCallback(()=>{
     cleanupPrintClasses();
     onClose();
@@ -194,6 +195,19 @@ export function PrintPreview({doc,onClose,extra}:{doc:React.ReactNode;onClose:()
     if(saved){
       setSaveStatus('PDF saved successfully!');
       setTimeout(()=>setSaveStatus(''),3500);
+    }
+  };
+
+  const handleSharePdfWhatsApp=async()=>{
+    setSharingPdf(true);
+    try{
+      const res=await sharePdfWhatsApp();
+      if(res?.shared){
+        setSaveStatus('PDF ready & highlighted in folder — drag or Ctrl+C / Ctrl+V into WhatsApp!');
+        setTimeout(()=>setSaveStatus(''),5000);
+      }
+    }finally{
+      setSharingPdf(false);
     }
   };
 
@@ -227,6 +241,7 @@ export function PrintPreview({doc,onClose,extra}:{doc:React.ReactNode;onClose:()
         <div className="preview-actions no-print">
           <button className="primary" onClick={printPage}><Printer size={16}/> Print</button>
           <button className="outline" onClick={handleSavePdf}><Save size={16}/> Save PDF</button>
+          <button type="button" disabled={sharingPdf} onClick={handleSharePdfWhatsApp} style={{background:'#16a34a',color:'#fff',borderColor:'#16a34a'}}><Share2 size={16}/> {sharingPdf?'Preparing PDF…':'Share PDF / WhatsApp'}</button>
           {extra}
           <button className="outline" onClick={handleClose}><X size={16}/> Cancel</button>
         </div>
@@ -234,6 +249,7 @@ export function PrintPreview({doc,onClose,extra}:{doc:React.ReactNode;onClose:()
         <div className="preview-actions no-print" style={{marginTop:24,paddingTop:16,borderTop:'1px solid #e0e8e5',display:'flex',justifyContent:'flex-end',gap:10}}>
           <button className="primary" onClick={printPage}><Printer size={16}/> Print</button>
           <button className="outline" onClick={handleSavePdf}><Save size={16}/> Save PDF</button>
+          <button type="button" disabled={sharingPdf} onClick={handleSharePdfWhatsApp} style={{background:'#16a34a',color:'#fff',borderColor:'#16a34a'}}><Share2 size={16}/> {sharingPdf?'Preparing PDF…':'Share PDF / WhatsApp'}</button>
           {extra}
           <button className="outline" onClick={handleClose}><X size={16}/> Close Preview</button>
         </div>

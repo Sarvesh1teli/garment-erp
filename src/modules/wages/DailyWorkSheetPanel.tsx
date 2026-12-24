@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { CheckCircle2, Grid, Printer, Save, Upload } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Grid, Plus, Printer, Save, Trash2, Upload } from 'lucide-react';
 import type { Employee, WorkType } from '../../shared/types';
 import type { CompanySettings } from '../settings/SettingsPage';
 import { CompanyPrintHeader, PrintPreview } from '../../shared/ui';
@@ -28,14 +28,17 @@ type DailyWorkSheetPanelProps = {
 };
 
 type SheetMode = 'print' | 'grid' | 'ai';
+type SheetStyle = 'code_multi' | 'checked_1day';
 
 type AiReviewRow = {
   key: string;
   selected: boolean;
+  date: string;
   employeeId: string;
   workTypeId: string;
   quantity: number;
   remarks: string;
+  highQty?: boolean;
 };
 
 export function DailyWorkSheetPanel({
@@ -55,6 +58,9 @@ export function DailyWorkSheetPanel({
   );
 
   const [workDate, setWorkDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [sheetStyle, setSheetStyle] = useState<SheetStyle>('code_multi');
+  const [numDays, setNumDays] = useState<1 | 2 | 3>(3);
+  const [showCodeLegend, setShowCodeLegend] = useState(false);
   const [mode, setMode] = useState<SheetMode>('print');
   const [staffPrefs, setStaffPrefs] = useStoredState<Record<string, string[]>>(
     'garment-daily-work-sheet-prefs',
@@ -77,6 +83,7 @@ export function DailyWorkSheetPanel({
   const [extracting, setExtracting] = useState(false);
   const [aiError, setAiError] = useState('');
   const [aiRows, setAiRows] = useState<AiReviewRow[]>([]);
+  const [onlyFlagged, setOnlyFlagged] = useState(false);
 
   const effectiveSelectedSet = useMemo(() => {
     const validIds = new Set(activeEmployees.map(e => e.id));
@@ -179,15 +186,18 @@ export function DailyWorkSheetPanel({
         activeEmployees,
         activeWorkTypes.map(w => ({ id: w.id, code: workTypeCode(w), name: w.name })),
         apiKeyInput,
+        workDate,
       );
       setAiRows(
         extracted.map((r, idx) => ({
           key: `${idx}-${Date.now()}`,
           selected: Boolean(r.employeeId && r.workTypeId && r.quantity > 0),
+          date: r.date || workDate,
           employeeId: r.employeeId,
           workTypeId: r.workTypeId,
           quantity: r.quantity,
           remarks: r.remarks,
+          highQty: Boolean(r.highQty),
         })),
       );
       if (!extracted.length) {
@@ -202,15 +212,15 @@ export function DailyWorkSheetPanel({
 
   const handleSaveAiRows = () => {
     const valid = aiRows.filter(
-      r => r.selected && r.employeeId && r.workTypeId && Number(r.quantity) > 0,
+      r => r.selected && r.employeeId && r.workTypeId && Number(r.quantity) > 0 && r.date,
     );
     if (!valid.length) {
-      setAiError('Select at least one valid row with Staff, Work Type, and Qty > 0.');
+      setAiError('Select at least one valid row with Date, Staff, Work Type, and Qty > 0.');
       return;
     }
     onSaveWorkEntries(
       valid.map(r => ({
-        date: workDate,
+        date: r.date || workDate,
         employeeId: r.employeeId,
         workTypeId: r.workTypeId,
         quantity: Number(r.quantity),
@@ -219,12 +229,108 @@ export function DailyWorkSheetPanel({
     );
     setAiRows([]);
     setSheetImage('');
-    setSavedNotice(`Saved ${valid.length} AI-extracted work entr${valid.length === 1 ? 'y' : 'ies'} for ${displayDate(workDate)}.`);
+    setSavedNotice(`Saved ${valid.length} AI-extracted work entr${valid.length === 1 ? 'y' : 'ies'}.`);
   };
+
+  const sheetDates = useMemo(() => {
+    const [y, m, d] = workDate.split('-').map(Number);
+    const out: string[] = [];
+    for (let i = 0; i < numDays; i++) {
+      if (y && m && d) {
+        out.push(new Date(Date.UTC(y, m - 1, d + i)).toISOString().slice(0, 10));
+      }
+    }
+    return out.length ? out : [workDate];
+  }, [workDate, numDays]);
 
   const printHeaderCompany = unitLabel ? { ...company, name: unitLabel } : company;
 
-  const a4SheetDoc = (
+  const a4SheetDoc = sheetStyle === 'code_multi' ? (
+    <div
+      className="tax-doc"
+      style={{
+        padding: '10px 12px',
+        border: '1.5px solid #1e3a8a',
+        borderRadius: 6,
+        background: '#fff',
+      }}
+    >
+      <div style={{ borderBottom: '1.5px solid #1e3a8a', paddingBottom: 6, marginBottom: 6 }}>
+        <CompanyPrintHeader company={printHeaderCompany} />
+      </div>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          fontSize: 11,
+          padding: '4px 8px',
+          background: '#eff6ff',
+          border: '1px solid #bfdbfe',
+          borderRadius: 4,
+          marginBottom: 6,
+          color: '#1e3a8a',
+        }}
+      >
+        <strong>MULTI-DAY WORK REGISTER ({numDays} {numDays === 1 ? 'DAY' : 'DAYS'} · CODE : QTY)</strong>
+        <span>
+          Start: <strong>{displayDate(workDate)}</strong> · Staff: <strong>{selectedStaff.length}</strong>
+        </span>
+      </div>
+      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 10 }}>
+        <thead>
+          <tr>
+            <th style={{ background: '#1e3a8a', color: '#fff', padding: '5px', border: '1px solid #1e3a8a', width: 26 }}>#</th>
+            <th style={{ background: '#1e3a8a', color: '#fff', padding: '5px 7px', border: '1px solid #1e3a8a', width: 175, textAlign: 'left' }}>STAFF ID &amp; NAME</th>
+            {sheetDates.map(dt => (
+              <th key={dt} style={{ background: '#1e3a8a', color: '#fff', padding: '5px 7px', border: '1px solid #1e3a8a', textAlign: 'left' }}>
+                {displayDate(dt)} (CODE : QTY)
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {selectedStaff.map((s, idx) => (
+            <tr key={s.id} style={{ background: idx % 2 === 1 ? '#f8fafc' : '#fff', breakInside: 'avoid' }}>
+              <td style={{ border: '1px solid #64748b', padding: '4px 5px', textAlign: 'center' }}>{idx + 1}</td>
+              <td style={{ border: '1px solid #64748b', padding: '4px 7px', whiteSpace: 'nowrap' }}>
+                <strong>{s.name}</strong> <span style={{ color: '#64748b', fontSize: 9 }}>({s.id})</span>
+              </td>
+              {sheetDates.map(dt => (
+                <td key={dt} style={{ border: '1px solid #64748b', padding: '3px 6px', verticalAlign: 'top' }}>
+                  <div style={{ borderBottom: '1px dashed #cbd5e1', height: 16, fontSize: 8.5, color: '#94a3b8' }}>CODE : QTY</div>
+                  <div style={{ borderBottom: '1px dashed #cbd5e1', height: 16, fontSize: 8.5, color: '#94a3b8' }}>CODE : QTY</div>
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {showCodeLegend && activeWorkTypes.length > 0 && (
+        <div
+          style={{
+            marginTop: 8,
+            padding: '6px 8px',
+            border: '1px solid #cbd5e1',
+            borderRadius: 4,
+            background: '#f8fafc',
+            fontSize: 8.5,
+          }}
+        >
+          <strong style={{ display: 'block', marginBottom: 4, color: '#1e3a8a' }}>
+            WORK CODE LEGEND ({activeWorkTypes.length} Work Types):
+          </strong>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '2px 8px' }}>
+            {activeWorkTypes.map(wt => (
+              <div key={wt.id} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <strong>{workTypeCode(wt)}</strong> · {wt.name}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  ) : (
     <div
       className="tax-doc"
       style={{
@@ -309,6 +415,11 @@ export function DailyWorkSheetPanel({
     </div>
   );
 
+  const isRowFlagged = (r: AiReviewRow) =>
+    !r.employeeId || !r.workTypeId || !(Number(r.quantity) > 0) || Number(r.quantity) >= 5000 || Boolean(r.highQty);
+  const flaggedCount = aiRows.filter(isRowFlagged).length;
+  const visibleAiRows = onlyFlagged ? aiRows.filter(isRowFlagged) : aiRows;
+
   return (
     <div style={{ display: 'grid', gap: 14 }}>
       {savedNotice && (
@@ -323,25 +434,63 @@ export function DailyWorkSheetPanel({
       <article className="card salary-panel">
         <div className="cardhead" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           <div>
-            <h2>Step 1: Select Staff &amp; Their Work Types (Dynamic)</h2>
-            <p>Each employee&apos;s checked work types are remembered automatically for the next day. Pick who worked today and tweak any checkboxes.</p>
+            <h2>Step 1: Sheet Setup &amp; Staff Selection</h2>
+            <p>
+              {sheetStyle === 'code_multi'
+                ? 'Multi-Day CODE : QTY mode fits all 65+ work types cleanly across 1–3 days without checking boxes per staff.'
+                : "Each employee's checked work types are remembered automatically for the next day."}
+            </p>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, margin: 0, fontSize: 12.5, fontWeight: 600 }}>
-              Work Date
+              Sheet Mode
+              <select
+                value={sheetStyle}
+                onChange={e => setSheetStyle(e.target.value as SheetStyle)}
+              >
+                <option value="code_multi">Multi-Day CODE : QTY (1–3 Days)</option>
+                <option value="checked_1day">Staff × Checked Works (1 Day)</option>
+              </select>
+            </label>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, margin: 0, fontSize: 12.5, fontWeight: 600 }}>
+              {sheetStyle === 'code_multi' ? 'Start Date' : 'Work Date'}
               <input type="date" value={workDate} onChange={e => setWorkDate(e.target.value)} />
             </label>
-            <button type="button" className="outline" onClick={() => setSelectedStaffIds(activeEmployees.slice(0, 30).map(e => e.id))}>Select First 30</button>
+            {sheetStyle === 'code_multi' && (
+              <>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, margin: 0, fontSize: 12.5, fontWeight: 600 }}>
+                  Days
+                  <select
+                    value={numDays}
+                    onChange={e => setNumDays(Number(e.target.value) as 1 | 2 | 3)}
+                  >
+                    <option value={1}>1 Day</option>
+                    <option value={2}>2 Days</option>
+                    <option value={3}>3 Days</option>
+                  </select>
+                </label>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, margin: 0, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={showCodeLegend}
+                    onChange={e => setShowCodeLegend(e.target.checked)}
+                  />
+                  Include Code Legend
+                </label>
+              </>
+            )}
+            <button type="button" className="outline" onClick={() => setSelectedStaffIds(activeEmployees.map(e => e.id))}>Select All</button>
+            <button type="button" className="outline" onClick={() => setSelectedStaffIds(activeEmployees.slice(0, 30).map(e => e.id))}>First 30</button>
             <button type="button" className="outline" onClick={() => setSelectedStaffIds([])}>Reset</button>
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 280px) 1fr', gap: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: sheetStyle === 'code_multi' ? '1fr' : 'minmax(220px, 280px) 1fr', gap: 14 }}>
           <div style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: 10, background: '#f8fafc' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, fontWeight: 700, color: '#334155', marginBottom: 8 }}>
               <span>1. STAFF ({selectedStaff.length}/{activeEmployees.length})</span>
             </div>
-            <div style={{ display: 'grid', gap: 6, maxHeight: 230, overflowY: 'auto' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: sheetStyle === 'code_multi' ? 'repeat(auto-fill, minmax(210px, 1fr))' : '1fr', gap: 6, maxHeight: 230, overflowY: 'auto' }}>
               {activeEmployees.map(emp => {
                 const isSelected = effectiveSelectedSet.has(emp.id);
                 const isFocused = emp.id === currentStaffId;
@@ -367,7 +516,9 @@ export function DailyWorkSheetPanel({
                       <input type="checkbox" checked={isSelected} onChange={e => toggleStaffSelected(emp.id, e.target.checked)} />
                       <span><strong>{emp.name}</strong> <small style={{ color: '#64748b' }}>({emp.id})</small></span>
                     </label>
-                    <small style={{ color: '#475569', whiteSpace: 'nowrap' }}>{count} works</small>
+                    {sheetStyle === 'checked_1day' && (
+                      <small style={{ color: '#475569', whiteSpace: 'nowrap' }}>{count} works</small>
+                    )}
                   </div>
                 );
               })}
@@ -375,6 +526,7 @@ export function DailyWorkSheetPanel({
             </div>
           </div>
 
+          {sheetStyle === 'checked_1day' && (
           <div style={{ border: '1px solid #e2e8f0', borderRadius: 10, padding: 10, background: '#f8fafc' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
               <span style={{ fontSize: 12, fontWeight: 700, color: '#1e3a8a' }}>
@@ -425,6 +577,7 @@ export function DailyWorkSheetPanel({
               })}
             </div>
           </div>
+          )}
         </div>
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
@@ -578,6 +731,47 @@ export function DailyWorkSheetPanel({
           </div>
           {aiError && <p role="alert" className="stock-form-error">{aiError}</p>}
           {aiRows.length > 0 && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 12 }}>
+                <span style={{ background: '#dbeafe', color: '#1e40af', padding: '3px 10px', borderRadius: 999, fontWeight: 700 }}>
+                  Detected: {aiRows.length}
+                </span>
+                <span style={{ background: '#dcfce7', color: '#166534', padding: '3px 10px', borderRadius: 999, fontWeight: 700 }}>
+                  Ready: {aiRows.length - flaggedCount}
+                </span>
+                <span style={{ background: '#fef3c7', color: '#92400e', padding: '3px 10px', borderRadius: 999, fontWeight: 700 }}>
+                  Needs Check: {flaggedCount}
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, margin: 0, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={onlyFlagged} onChange={e => setOnlyFlagged(e.target.checked)} />
+                  Only flagged
+                </label>
+                <button
+                  type="button"
+                  className="outline mini-action"
+                  onClick={() =>
+                    setAiRows(prev => [
+                      ...prev,
+                      {
+                        key: `manual-${Date.now()}`,
+                        selected: true,
+                        date: workDate,
+                        employeeId: activeEmployees[0]?.id || '',
+                        workTypeId: activeWorkTypes[0]?.id || '',
+                        quantity: 0,
+                        remarks: '',
+                      },
+                    ])
+                  }
+                >
+                  <Plus size={13} /> Add Row
+                </button>
+              </div>
+            </div>
+          )}
+          {aiRows.length > 0 && (
             <div style={{ overflowX: 'auto' }}>
               <table>
                 <thead>
@@ -589,20 +783,32 @@ export function DailyWorkSheetPanel({
                         onChange={e => setAiRows(rows => rows.map(r => ({ ...r, selected: e.target.checked })))}
                       />
                     </th>
+                    <th>DATE</th>
                     <th>STAFF</th>
                     <th>WORK TYPE</th>
                     <th style={{ width: 100 }}>QTY</th>
                     <th>REMARKS</th>
+                    <th>STATUS</th>
+                    <th style={{ width: 44 }}></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {aiRows.map(row => (
-                    <tr key={row.key}>
+                  {visibleAiRows.map(row => {
+                    const flagged = isRowFlagged(row);
+                    return (
+                    <tr key={row.key} style={{ background: flagged ? '#fffbeb' : undefined }}>
                       <td style={{ textAlign: 'center' }}>
                         <input
                           type="checkbox"
                           checked={row.selected}
                           onChange={e => setAiRows(rows => rows.map(r => r.key === row.key ? { ...r, selected: e.target.checked } : r))}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="date"
+                          value={row.date}
+                          onChange={e => setAiRows(rows => rows.map(r => r.key === row.key ? { ...r, date: e.target.value } : r))}
                         />
                       </td>
                       <td>
@@ -629,7 +835,7 @@ export function DailyWorkSheetPanel({
                           min="0"
                           step="any"
                           value={row.quantity}
-                          onChange={e => setAiRows(rows => rows.map(r => r.key === row.key ? { ...r, quantity: Number(e.target.value) || 0 } : r))}
+                          onChange={e => setAiRows(rows => rows.map(r => r.key === row.key ? { ...r, quantity: Number(e.target.value) || 0, highQty: (Number(e.target.value) || 0) >= 5000 } : r))}
                         />
                       </td>
                       <td>
@@ -638,8 +844,30 @@ export function DailyWorkSheetPanel({
                           onChange={e => setAiRows(rows => rows.map(r => r.key === row.key ? { ...r, remarks: e.target.value } : r))}
                         />
                       </td>
+                      <td style={{ whiteSpace: 'nowrap', fontSize: 12, fontWeight: 600 }}>
+                        {flagged ? (
+                          <span style={{ color: '#b45309', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <AlertTriangle size={13} /> Check
+                          </span>
+                        ) : (
+                          <span style={{ color: '#047857', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <CheckCircle2 size={13} /> Ready
+                          </span>
+                        )}
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="outline mini-action"
+                          title="Remove row"
+                          onClick={() => setAiRows(rows => rows.filter(r => r.key !== row.key))}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

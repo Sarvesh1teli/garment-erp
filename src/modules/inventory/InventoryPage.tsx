@@ -115,13 +115,16 @@ const [scanHistory,setScanHistory]=useState<{barcode:string;time:string}[]>([]);
   const [itemError,setItemError]=useState('');
   const [showAddItem,setShowAddItem]=useState(false);
   const [itemMenu,setItemMenu]=useState<{row:MaterialRow;top:number;left:number}|null>(null);
-  const [editItem,setEditItem]=useState<{original:MaterialRow;code:string;name:string;subcategory:string;unit:string;packUnit:string;packSize:number}|null>(null);
+  const [editItem,setEditItem]=useState<{original:MaterialRow;code:string;name:string;subcategory:string;unit:string;packUnit:string;packSize:number;quantity:number}|null>(null);
   const [editItemError,setEditItemError]=useState('');
+  const [editUnitConfirm,setEditUnitConfirm]=useState(false);
   const [itemDelete,setItemDelete]=useState<{item:InventoryItem;blocked:boolean}|null>(null);
   const [stockInMenu,setStockInMenu]=useState<{row:[string,string,string,string,string,string,string];top:number;left:number}|null>(null);
   const [viewStockInEntry,setViewStockInEntry]=useState<[string,string,string,string,string,string,string]|null>(null);
   const [editStockInEntry,setEditStockInEntry]=useState<{original:[string,string,string,string,string,string,string];date:string;qty:number;vendor:string;remarks:string;garmentUnit:string}|null>(null);
   const [editStockInError,setEditStockInError]=useState('');
+  const [editPurchaseStockIn,setEditPurchaseStockIn]=useState<{purchaseId:string;number:string;item:string;subcategory:string;unit:string;quantity:number;rate:number;reason:string}|null>(null);
+  const [editPurchaseError,setEditPurchaseError]=useState('');
   const [stockInConfirm,setStockInConfirm]=useState<{row:[string,string,string,string,string,string,string];blockedTitle?:string;blockedReason?:string}|null>(null);
   const [materialSales,setMaterialSales]=useCommerceState<MaterialSale[]>('garment-material-sales',[]);
   const [materialOutPurpose,setMaterialOutPurpose]=useState('');
@@ -354,7 +357,7 @@ const [scanHistory,setScanHistory]=useState<{barcode:string;time:string}[]>([]);
         try{
           if(!commerce)throw Error('Purchase recording is unavailable.');
           if(!Number.isFinite(purchaseFields.paid)||purchaseFields.paid<0)throw Error('Enter a valid paid amount.');
-          commerce.savePurchase({id:purchaseRequest.current,date:form.date,item:form.item,subcategory:selectedSubcategory,quantity:effectiveStockInQty,...(selectedPack&&stockInUnitMode==='pack'?{packUnit:selectedPack.packUnit,packQuantity:form.qty,packRate:purchaseFields.rate,rate:Math.round(((form.qty*purchaseFields.rate)/effectiveStockInQty)*10000)/10000}:{rate:purchaseFields.rate}),vendorId:purchaseFields.vendorId,bill:purchaseFields.bill,...(purchaseFields.billFile?{billFile:purchaseFields.billFile,billFileName:purchaseFields.billFileName}:{}),...(multiUnit&&stockInGarmentUnit?{garmentUnit:stockInGarmentUnit}:{}),remarks:remarksWithPack==='-'?'':remarksWithPack,payments:purchaseFields.paid>0?[{id:purchaseRequest.current+'-payment',date:form.date,amount:purchaseFields.paid,mode:purchaseFields.mode,expenseId:purchaseFields.expenseId||undefined,...(purchaseFields.proofFile?{proofFile:purchaseFields.proofFile,proofFileName:purchaseFields.proofFileName}:{})}]:[]});
+          commerce.savePurchase({id:purchaseRequest.current,date:form.date,item:form.item,subcategory:selectedSubcategory,quantity:effectiveStockInQty,...(selectedPack&&stockInUnitMode==='pack'?{packUnit:selectedPack.packUnit,packQuantity:form.qty,packRate:purchaseFields.rate,rate:Math.round(((form.qty*purchaseFields.rate)/effectiveStockInQty)*10000)/10000}:{rate:purchaseFields.rate}),vendorId:purchaseFields.vendorId,manualVendorName:purchaseFields.vendorId==='__new__'?purchaseFields.manualVendorName:undefined,manualVendorPhone:purchaseFields.vendorId==='__new__'?purchaseFields.manualVendorPhone:undefined,bill:purchaseFields.bill,...(purchaseFields.billFile?{billFile:purchaseFields.billFile,billFileName:purchaseFields.billFileName}:{}),...(multiUnit&&stockInGarmentUnit?{garmentUnit:stockInGarmentUnit}:{}),remarks:remarksWithPack==='-'?'':remarksWithPack,payments:purchaseFields.paid>0?[{id:purchaseRequest.current+'-payment',date:form.date,amount:purchaseFields.paid,mode:purchaseFields.mode,expenseId:purchaseFields.expenseId||undefined,...(purchaseFields.proofFile?{proofFile:purchaseFields.proofFile,proofFileName:purchaseFields.proofFileName}:{})}]:[]});
           setShowMaterialStockIn(false);setPurchaseFields(emptyPurchaseFields());setForm({...form,qty:0,remarks:''});setStockInUnitMode('base');setMaterialError('');setMessage('Material purchase and payment saved.');return;
         }finally{purchaseLock.current=false;}
       }
@@ -366,7 +369,13 @@ const [scanHistory,setScanHistory]=useState<{barcode:string;time:string}[]>([]);
   };
   const openEditStockIn=(row:[string,string,string,string,string,string,string])=>{
     if(row[0].startsWith('PIN-PUR-')){
-      setStockInConfirm({row,blockedTitle:'Cannot edit stock-in entry',blockedReason:`Entry ${row[0]} was created from a material purchase (${row[6]||row[0]}). Quantity and vendor cannot be edited here — manage rate and payments in Expenses → Purchases.`});
+      const purchase=commerce?.purchases.find(p=>`PIN-${p.number}`===row[0]);
+      if(!purchase){
+        setStockInConfirm({row,blockedTitle:'Cannot edit stock-in entry',blockedReason:`Purchase record for ${row[0]} was not found.`});
+        return;
+      }
+      setEditPurchaseError('');
+      setEditPurchaseStockIn({purchaseId:purchase.id,number:purchase.number,item:purchase.item,subcategory:purchase.subcategory,unit:purchase.unit,quantity:purchase.quantity,rate:purchase.rate,reason:''});
       return;
     }
     setEditStockInError('');
@@ -388,10 +397,6 @@ const [scanHistory,setScanHistory]=useState<{barcode:string;time:string}[]>([]);
     }catch(e){setEditStockInError(e instanceof Error?e.message:'Unable to update stock-in entry.');}
   };
   const requestDeleteStockIn=(row:[string,string,string,string,string,string,string])=>{
-    if(row[0].startsWith('PIN-PUR-')){
-      setStockInConfirm({row,blockedReason:`Stock-in entry ${row[0]} is linked to a material purchase and cannot be deleted from Stock In.`});
-      return;
-    }
     const entryQty=Number(row[4]||0);
     const currentItem=normalizedItems.find(it=>materialKey(it[1],it[2])===materialKey(row[2],row[3]));
     const available=Number(currentItem?.[4]||0);
@@ -404,6 +409,16 @@ const [scanHistory,setScanHistory]=useState<{barcode:string;time:string}[]>([]);
   const confirmDeleteStockIn=()=>{
     if(!stockInConfirm||stockInConfirm.blockedReason)return;
     const {row}=stockInConfirm;
+    if(row[0].startsWith('PIN-PUR-')){
+      const purchase=commerce?.purchases.find(p=>`PIN-${p.number}`===row[0]);
+      if(!purchase){setStockInConfirm({row,blockedReason:`Purchase record for ${row[0]} was not found.`});return;}
+      try{
+        commerce!.deletePurchase(purchase.id);
+        setStockInConfirm(null);
+        setMessage(`Purchase ${purchase.number} (${row[0]}) reversed and stock deducted.`);
+      }catch(e){setStockInConfirm({row,blockedReason:e instanceof Error?e.message:'Unable to reverse purchase.'});}
+      return;
+    }
     const entryQty=Number(row[4]||0);
     try{
       const next=moveMaterialStock(normalizedItems,row[2],row[3],-entryQty);
@@ -416,7 +431,10 @@ const [scanHistory,setScanHistory]=useState<{barcode:string;time:string}[]>([]);
   const addStockOut=()=>{
     try{
       if(!selectedItem||!form.date||!Number.isFinite(form.qty)||form.qty<=0)throw Error('Select an item, subcategory, date and quantity greater than zero.');
-      const unitVal=multiUnit?stockOutGarmentUnit:'';
+      const unitVal=multiUnit?(activeUnit?(activeUnit==='__common__'?'':activeUnit):stockOutGarmentUnit):'';
+      const unitScope=multiUnit?(unitVal||'__common__'):'';
+      const availForUnit=availableQtyForUnitScope(form.item,selectedSubcategory,Number(selectedItem[4]||0),unitScope);
+      if(form.qty>availForUnit+0.0001)throw Error(`Only ${availForUnit} ${selectedItem[3]} available for ${unitVal||'Common / Unassigned'}.`);
       const entryId=nextMaterialEntryNumber(stockOut,'SOUT');
       if(stockOutSaleMode==='sale'){
         const cust=stockOutSaleForm.customer.trim();
@@ -458,7 +476,7 @@ const [scanHistory,setScanHistory]=useState<{barcode:string;time:string}[]>([]);
         setForm({...form,qty:0,remarks:''});
         setStockOutSaleForm({customer:'',customerPhone:'',customerAddress:'',rate:0,gstPercent:0,paid:0,mode:'Cash',proofFile:'',proofFileName:''});
         setStockOutSaleMode('production');
-        setMaterialError('');setShowMaterialStockOut(false);setMessage(`Material sale ${saleNo} recorded.`);
+        setMaterialError('');setShowMaterialStockOut(false);setPrintMaterialSale(sale);setMessage(`Material sale ${saleNo} recorded.`);
         return;
       }
       const next=moveMaterialStock(normalizedItems,form.item,selectedSubcategory,-form.qty);
@@ -548,12 +566,48 @@ const [scanHistory,setScanHistory]=useState<{barcode:string;time:string}[]>([]);
     }catch(e){setItemError(e instanceof Error?e.message:'Unable to save item.');}
   };
   const editFamilyUsed=!!editItem&&[...normalizedStockIn,...normalizedStockOut].some(row=>row[2]===editItem.original[1]);
-  const editVariantUsed=!!editItem&&[...normalizedStockIn,...normalizedStockOut].some(row=>row[2]===editItem.original[1]&&(row[3]===editItem.original[2]||row[3]==='-'));
-  const saveItemEdit=()=>{
+  const editFamilyStockOutUsed=!!editItem&&normalizedStockOut.some(row=>row[2]===editItem.original[1]);
+  const editVariantStockOutUsed=!!editItem&&normalizedStockOut.some(row=>row[2]===editItem.original[1]&&(row[3]===editItem.original[2]||row[3]==='-'));
+  const saveItemEdit=(confirmed=false)=>{
     if(!editItem)return;
     try{
-      const next=editMaterialVariant(normalizedItems,editItem.original,editItem,[...normalizedStockIn,...normalizedStockOut]);
-      setItems(next);setEditItem(null);setEditItemError('');setMessage('Material item updated. Stock quantities preserved.');
+      const nextName=editItem.name.trim();
+      const nextSub=editItem.subcategory.trim()||'-';
+      const nextUnit=editItem.unit.trim();
+      const oldQty=Number(editItem.original[4]||0);
+      const newQty=Number(editItem.quantity);
+      if(!Number.isFinite(newQty)||newQty<0)throw Error('Available quantity must be zero or greater.');
+      if(nextUnit==='Piece'&&!Number.isInteger(newQty))throw Error('Piece quantity must be a whole number.');
+      if(editFamilyStockOutUsed&&nextName!==editItem.original[1])throw Error('Item name cannot be changed after Stock Out history exists.');
+      if(editVariantStockOutUsed&&nextSub!==editItem.original[2])throw Error('Subcategory cannot be changed after Stock Out history exists.');
+      const next=editMaterialVariant(normalizedItems,editItem.original,{...editItem,allowUnitChange:true,allowRename:!editFamilyStockOutUsed},[...normalizedStockIn,...normalizedStockOut]);
+      const nameChanged=nextName!==editItem.original[1];
+      const subChanged=nextSub!==editItem.original[2];
+      const unitChanged=editFamilyUsed&&nextUnit!==editItem.original[3];
+      const qtyDelta=Math.round((newQty-oldQty)*10000)/10000;
+      const qtyChanged=qtyDelta!==0;
+      const needsConfirm=(editFamilyUsed&&(nameChanged||subChanged||unitChanged))||qtyChanged;
+      if(needsConfirm&&!confirmed){setEditItemError('');setEditUnitConfirm(true);return;}
+      const finalItems=qtyChanged?next.map(row=>materialKey(row[1],row[2])===materialKey(nextName,nextSub)?([row[0],row[1],row[2],row[3],String(newQty),...(row.length>5?row.slice(5):[])] as MaterialRow):row):next;
+      if(nameChanged||subChanged){
+        setStockIn(cur=>cur.map(r=>{
+          const norm=r.length===6?[r[0],r[1],r[2],legacyCategory(r[2]),r[3],r[4],r[5]]:r;
+          if(norm[2]!==editItem.original[1])return r;
+          const updatedSub=norm[3]===editItem.original[2]?nextSub:norm[3];
+          return (norm[7]?[norm[0],norm[1],nextName,updatedSub,norm[4],norm[5],norm[6],norm[7]]:[norm[0],norm[1],nextName,updatedSub,norm[4],norm[5],norm[6]]) as StockInRow;
+        }));
+      }
+      if(qtyDelta>0){
+        const inId=nextMaterialEntryNumber(normalizedStockIn,'SIN');
+        const adjRow:StockInRow=[inId,today(),nextName,nextSub,String(qtyDelta),'-','Stock adjustment from Item Head'];
+        setStockIn(cur=>[adjRow,...cur]);
+      }else if(qtyDelta<0){
+        const outId=nextMaterialEntryNumber(normalizedStockOut,'SOUT');
+        const adjOutRow:StockOutRow=[outId,today(),nextName,nextSub,String(Math.abs(qtyDelta)),'Stock adjustment from Item Head','Adjustment'];
+        setStockOut(cur=>[adjOutRow,...cur]);
+      }
+      setItems(finalItems);setEditItem(null);setEditUnitConfirm(false);setEditItemError('');
+      setMessage(unitChanged?`Material item updated (${editItem.original[3]} → ${nextUnit}).`:'Material item updated.');
     }catch(error){setEditItemError(error instanceof Error?error.message:'Unable to update material item.');}
   };
   const materialItemUsed=(item:InventoryItem)=>[...normalizedStockIn,...normalizedStockOut].some(row=>row[2]===item[1]&&(row[3]===item[2]||row[3]==='-'));
@@ -691,19 +745,20 @@ const [scanHistory,setScanHistory]=useState<{barcode:string;time:string}[]>([]);
   }),[normalizedItems,materialSubcategory,materialSearch,materialItem,materialUnit]);
 
   const filteredMaterialNames=new Set(filteredMaterialItems.map(item=>materialKey(item[1],item[2])));
-  const availableQtyForMaterialUnit=(itemName:string,subcategory:string,totalQty:number)=>{
-    if(!multiUnit||!materialGarmentUnit)return totalQty;
+  const availableQtyForUnitScope=(itemName:string,subcategory:string,totalQty:number,unitScope:string)=>{
+    if(!multiUnit||!unitScope)return totalQty;
     const key=materialKey(itemName,subcategory);
     const allIn=normalizedStockIn.filter(r=>materialKey(r[2],r[3])===key);
     const allOut=normalizedStockOut.filter(r=>materialKey(r[2],r[3])===key);
-    if(materialGarmentUnit==='__common__'){
+    if(unitScope==='__common__'){
       const unitNet=allIn.filter(r=>Boolean(r[7])).reduce((s,r)=>s+Number(r[4]||0),0)-allOut.filter(r=>Boolean(r[7])).reduce((s,r)=>s+Number(r[4]||0),0);
       return Math.max(0,totalQty-unitNet);
     }
-    const unitIn=allIn.filter(r=>r[7]===materialGarmentUnit).reduce((s,r)=>s+Number(r[4]||0),0);
-    const unitOut=allOut.filter(r=>r[7]===materialGarmentUnit).reduce((s,r)=>s+Number(r[4]||0),0);
+    const unitIn=allIn.filter(r=>r[7]===unitScope).reduce((s,r)=>s+Number(r[4]||0),0);
+    const unitOut=allOut.filter(r=>r[7]===unitScope).reduce((s,r)=>s+Number(r[4]||0),0);
     return Math.max(0,unitIn-unitOut);
   };
+  const availableQtyForMaterialUnit=(itemName:string,subcategory:string,totalQty:number)=>availableQtyForUnitScope(itemName,subcategory,totalQty,materialGarmentUnit);
   const filteredMaterialQty=materialQuantitySummary(filteredMaterialItems.map(item=>({unit:item[3],quantity:availableQtyForMaterialUnit(item[1],item[2],Number(item[4]||0))})));
   const materialStats:[string,string,string][]=[
     ['Stock Items',String(new Set(filteredMaterialItems.map(r=>r[1])).size),'materials'],
@@ -1228,7 +1283,8 @@ const saveScanStockIn=async()=>{
         </div>,document.body)}
         {viewStockInEntry&&createPortal(<div className="stock-modal-overlay material-entry-overlay" onClick={()=>setViewStockInEntry(null)}><article className="card measurement-form detail-modal" role="dialog" aria-modal="true" aria-label="Material stock in details" onClick={e=>e.stopPropagation()}><div className="form-title"><div><h2>Material Stock In Details</h2><p>Recorded receipt information for this material.</p></div><span className="batch-no">{viewStockInEntry[0]}</span></div><div className="detail-grid"><div><span>Entry</span><strong>{viewStockInEntry[0]}</strong></div><div><span>Date</span><strong>{viewStockInEntry[1]}</strong></div><div><span>Item</span><strong>{viewStockInEntry[2]}</strong></div><div><span>Subcategory</span><strong>{viewStockInEntry[3]==='-'?'General':viewStockInEntry[3]}</strong></div><div><span>Quantity</span><strong>{viewStockInEntry[4]}</strong></div>{multiUnit&&<div><span>Garment Unit</span><strong>{(viewStockInEntry as string[])[7]||'Common / Unassigned'}</strong></div>}<div><span>Vendor</span><strong>{viewStockInEntry[5]||'-'}</strong></div><div className="wide"><span>Bill / Remarks</span><strong>{viewStockInEntry[6]||'-'}</strong></div></div><div className="form-actions"><button className="outline" onClick={()=>setViewStockInEntry(null)}>Close</button></div></article></div>,document.body)}
         {editStockInEntry&&createPortal(<div className="stock-modal-overlay material-entry-overlay"><article className="card measurement-form entry-modal" role="dialog" aria-modal="true" aria-label="Edit material stock in" onClick={e=>e.stopPropagation()}><div className="form-title"><div><h2>Edit Material Stock In</h2><p>Update receipt date, quantity, vendor or remarks for {editStockInEntry.original[0]}.</p></div><button className="outline" onClick={()=>setEditStockInEntry(null)}>Close</button></div><div className="form-grid"><label>Date<input type="date" value={editStockInEntry.date} onChange={e=>setEditStockInEntry({...editStockInEntry,date:e.target.value})}/></label>{multiUnit&&<label>Garment Unit<select value={editStockInEntry.garmentUnit} onChange={e=>setEditStockInEntry({...editStockInEntry,garmentUnit:e.target.value})}><option value="">Common / Unassigned</option>{unitOptions.map(u=><option key={u} value={u}>{u}</option>)}</select></label>}<label>Item<input value={editStockInEntry.original[2]} disabled/></label><label>Subcategory<input value={editStockInEntry.original[3]==='-'?'General':editStockInEntry.original[3]} disabled/></label><label>Quantity<input type="number" min="1" value={editStockInEntry.qty} onChange={e=>setEditStockInEntry({...editStockInEntry,qty:Number(e.target.value)})}/></label><label>Vendor<input value={editStockInEntry.vendor} onChange={e=>setEditStockInEntry({...editStockInEntry,vendor:e.target.value})}/></label><label className="wide">Bill / Remarks<input value={editStockInEntry.remarks} onChange={e=>setEditStockInEntry({...editStockInEntry,remarks:e.target.value})}/></label></div>{editStockInError&&<p className="stock-form-error" role="alert">{editStockInError}</p>}<div className="form-actions"><button className="outline" onClick={()=>setEditStockInEntry(null)}>Cancel</button><button className="primary" onClick={saveEditStockIn}><Save size={15}/> Save Changes</button></div></article></div>,document.body)}
-        {stockInConfirm&&createPortal(<div className="salary-modal-overlay" style={{zIndex:19000}}><div className="salary-modal confirm-dialog" role="dialog" aria-modal="true" aria-label={stockInConfirm.blockedReason?(stockInConfirm.blockedTitle||'Cannot delete stock in entry'):'Delete stock in entry'} onClick={e=>e.stopPropagation()}><div className="confirm-icon"><AlertTriangle size={22}/></div><h3>{stockInConfirm.blockedReason?(stockInConfirm.blockedTitle||'Cannot delete stock-in entry'):'Delete stock-in entry?'}</h3><p>{stockInConfirm.blockedReason||<>This will permanently delete <strong>{stockInConfirm.row[0]}</strong> ({stockInConfirm.row[2]} × {stockInConfirm.row[4]}) and deduct {stockInConfirm.row[4]} from available material stock.</>}</p><div className="salary-modal-actions">{stockInConfirm.blockedReason?<button className="primary" onClick={()=>setStockInConfirm(null)}>OK</button>:<><button className="outline" onClick={()=>setStockInConfirm(null)}>Cancel</button><button className="danger-btn" onClick={confirmDeleteStockIn}><Trash2 size={14}/> Yes, delete entry</button></>}</div></div></div>,document.body)}
+        {editPurchaseStockIn&&createPortal(<div className="stock-modal-overlay material-entry-overlay"><article className="card measurement-form entry-modal" role="dialog" aria-modal="true" aria-label="Edit purchase stock in" onClick={e=>e.stopPropagation()}><div className="form-title"><div><h2>Edit Purchase Stock In · {editPurchaseStockIn.number}</h2><p>{editPurchaseStockIn.item} / {editPurchaseStockIn.subcategory==='-'?'General':editPurchaseStockIn.subcategory} · Updates Stock In, Current Stock, and Purchase total.</p></div><button className="outline" onClick={()=>setEditPurchaseStockIn(null)}>Close</button></div><div className="form-grid"><label>Quantity ({editPurchaseStockIn.unit})<input type="number" min={editPurchaseStockIn.unit==='Piece'?'1':'0.001'} step={editPurchaseStockIn.unit==='Piece'?'1':'any'} value={editPurchaseStockIn.quantity} onChange={e=>setEditPurchaseStockIn({...editPurchaseStockIn,quantity:Number(e.target.value)})}/></label><label>Rate per {editPurchaseStockIn.unit}<input type="number" min="0.01" step="0.01" value={editPurchaseStockIn.rate} onChange={e=>setEditPurchaseStockIn({...editPurchaseStockIn,rate:Number(e.target.value)})}/></label><label>Updated Total<div className="readonly-field">{money(Math.round(editPurchaseStockIn.quantity*editPurchaseStockIn.rate*100)/100)}</div></label><label className="wide">Correction Reason<input value={editPurchaseStockIn.reason} onChange={e=>setEditPurchaseStockIn({...editPurchaseStockIn,reason:e.target.value})} placeholder="e.g. Wrong quantity or rate entered"/></label></div>{editPurchaseError&&<p className="stock-form-error" role="alert">{editPurchaseError}</p>}<div className="form-actions"><button className="outline" onClick={()=>setEditPurchaseStockIn(null)}>Cancel</button><button className="primary" onClick={()=>{try{commerce!.correctPurchase(editPurchaseStockIn.purchaseId,editPurchaseStockIn.quantity,editPurchaseStockIn.rate,editPurchaseStockIn.reason);setEditPurchaseStockIn(null);setEditPurchaseError('');setMessage(`Purchase ${editPurchaseStockIn.number} updated.`);}catch(err){setEditPurchaseError(err instanceof Error?err.message:'Unable to update purchase.');}}}><Save size={15}/> Save Changes</button></div></article></div>,document.body)}
+        {stockInConfirm&&createPortal(<div className="salary-modal-overlay" style={{zIndex:19000}}><div className="salary-modal confirm-dialog" role="dialog" aria-modal="true" aria-label={stockInConfirm.blockedReason?(stockInConfirm.blockedTitle||'Cannot delete stock in entry'):'Delete stock in entry'} onClick={e=>e.stopPropagation()}><div className="confirm-icon"><AlertTriangle size={22}/></div><h3>{stockInConfirm.blockedReason?(stockInConfirm.blockedTitle||'Cannot delete stock-in entry'):(stockInConfirm.row[0].startsWith('PIN-PUR-')?'Reverse / Delete Purchase Entry?':'Delete stock-in entry?')}</h3><p>{stockInConfirm.blockedReason||(stockInConfirm.row[0].startsWith('PIN-PUR-')?<>Reversing <strong>{stockInConfirm.row[0]}</strong> ({stockInConfirm.row[2]} × {stockInConfirm.row[4]}) will remove this Stock In entry, deduct {stockInConfirm.row[4]} from available material stock, and remove the linked Purchase &amp; Expense records.</>:<>This will permanently delete <strong>{stockInConfirm.row[0]}</strong> ({stockInConfirm.row[2]} × {stockInConfirm.row[4]}) and deduct {stockInConfirm.row[4]} from available material stock.</>)}</p><div className="salary-modal-actions">{stockInConfirm.blockedReason?<button className="primary" onClick={()=>setStockInConfirm(null)}>OK</button>:<><button className="outline" onClick={()=>setStockInConfirm(null)}>Cancel</button><button className="danger-btn" onClick={confirmDeleteStockIn}><Trash2 size={14}/> {stockInConfirm.row[0].startsWith('PIN-PUR-')?'Yes, Reverse / Delete':'Yes, delete entry'}</button></>}</div></div></div>,document.body)}
         {showMaterialStockIn&&createPortal(<div className="stock-modal-overlay material-entry-overlay"><article className="card measurement-form entry-modal" role="dialog" aria-modal="true" aria-label="Add material stock in" onClick={e=>e.stopPropagation()}><div className="form-title"><div><h2>Add material stock in</h2><p>Record material received from vendor.</p></div></div><div className="form-grid"><label>Date<input type="date" value={form.date} onChange={e=>setForm({...form,date:e.target.value})}/></label>{multiUnit&&!activeUnit&&<label>Garment Unit<select value={stockInGarmentUnit} onChange={e=>setStockInGarmentUnit(e.target.value)}><option value="">Common / Unassigned</option>{unitOptions.map(u=><option key={u} value={u}>{u}</option>)}</select></label>}<label>Item<select disabled={!normalizedItems.length} value={form.item} onChange={e=>changeStockItem(e.target.value)}>{!normalizedItems.length&&<option value="">No materials — add in Item Head</option>}{itemOptions}</select></label><label>Subcategory<select disabled={!selectedSubcategories.length} value={form.subcategory} onChange={e=>{setForm({...form,subcategory:e.target.value});setMaterialError('');}}>{!selectedSubcategories.length&&<option value="">Select an item first</option>}{selectedSubcategories.map(row=><option key={row[2]} value={row[2]}>{row[2]==='-'?'General':row[2]}</option>)}</select></label>{selectedPack&&<label>Receive in<select value={stockInUnitMode} onChange={e=>setStockInUnitMode(e.target.value as 'base'|'pack')}><option value="base">{selectedItem?.[3]} (Base unit)</option><option value="pack">{selectedPack.packUnit} (1 {selectedPack.packUnit} = {selectedPack.packSize} {selectedItem?.[3]})</option></select></label>}<label>Quantity ({selectedPack&&stockInUnitMode==='pack'?selectedPack.packUnit:selectedItem?.[3]||'Unit'})<input type="number" min="0" value={form.qty} onChange={e=>setForm({...form,qty:Number(e.target.value)})}/>{selectedPack&&stockInUnitMode==='pack'&&form.qty>0&&<small style={{display:'block',marginTop:4,color:'#2563eb',fontWeight:600}}>= {effectiveStockInQty} {selectedItem?.[3]} will be added to stock</small>}</label>{!purchaseFields.enabled&&<label>Vendor<input value={form.vendor} onChange={e=>setForm({...form,vendor:e.target.value})}/></label>}<label className="wide">Bill / Remarks<input value={form.remarks} onChange={e=>setForm({...form,remarks:e.target.value})}/></label></div><PurchaseFields value={purchaseFields} onChange={setPurchaseFields} quantity={effectiveStockInQty} date={form.date} unit={selectedItem?.[3]} packQuantity={selectedPack&&stockInUnitMode==='pack'?form.qty:undefined} packUnit={selectedPack&&stockInUnitMode==='pack'?selectedPack.packUnit:undefined}/>{!normalizedItems.length&&<p className="stock-form-error">Add a material in Item Head before recording stock in.</p>}{materialError&&<p className="stock-form-error" role="alert">{materialError}</p>}<div className="form-actions"><button className="outline" onClick={()=>setShowMaterialStockIn(false)}>Cancel</button><button className="primary" disabled={!normalizedItems.length} onClick={addStockIn}><Plus size={16}/> Add stock in</button></div></article></div>,document.body)}
       </>}
       {inTab==='school'&&<>
@@ -1293,7 +1349,7 @@ const saveScanStockIn=async()=>{
           <button type="button" className={stockOutSaleMode==='production'?'primary':'outline'} onClick={()=>{setStockOutSaleMode('production');setMaterialError('');}}>Internal Production</button>
           <button type="button" className={stockOutSaleMode==='sale'?'primary':'outline'} onClick={()=>{setStockOutSaleMode('sale');setMaterialError('');}}>Sell to Customer / Party</button>
         </div>
-        <div className="form-grid"><label>Date<input type="date" value={form.date} onChange={e=>setForm({...form,date:e.target.value})}/></label>{multiUnit&&!activeUnit&&<label>Garment Unit<select value={stockOutGarmentUnit} onChange={e=>setStockOutGarmentUnit(e.target.value)}><option value="">Common / Unassigned</option>{unitOptions.map(u=><option key={u} value={u}>{u}</option>)}</select></label>}<label>Item<select disabled={!normalizedItems.length} value={form.item} onChange={e=>changeStockItem(e.target.value)}>{!normalizedItems.length&&<option value="">No materials — add in Item Head</option>}{itemOptions}</select></label><label>Subcategory<select disabled={!selectedSubcategories.length} value={form.subcategory} onChange={e=>{setForm({...form,subcategory:e.target.value});setMaterialError('');}}>{!selectedSubcategories.length&&<option value="">Select an item first</option>}{selectedSubcategories.map(row=><option key={row[2]} value={row[2]}>{row[2]==='-'?'General':row[2]}</option>)}</select></label><label>Quantity ({selectedItem?.[3]||'Unit'})<input type="number" min="0" max={selectedItem?Number(selectedItem[4]||0):undefined} value={form.qty||''} placeholder="0" onChange={e=>setForm({...form,qty:Number(e.target.value)})}/>{selectedItem&&<small style={{display:'block',marginTop:4,color:Number(selectedItem[4]||0)>0?'#0f766e':'#dc2626',fontWeight:600}}>Available: {selectedItem[4]} {selectedItem[3]}</small>}</label>
+        <div className="form-grid"><label>Date<input type="date" value={form.date} onChange={e=>setForm({...form,date:e.target.value})}/></label>{multiUnit&&!activeUnit&&<label>Garment Unit<select value={stockOutGarmentUnit} onChange={e=>setStockOutGarmentUnit(e.target.value)}><option value="">Common / Unassigned</option>{unitOptions.map(u=><option key={u} value={u}>{u}</option>)}</select></label>}<label>Item<select disabled={!normalizedItems.length} value={form.item} onChange={e=>changeStockItem(e.target.value)}>{!normalizedItems.length&&<option value="">No materials — add in Item Head</option>}{itemOptions}</select></label><label>Subcategory<select disabled={!selectedSubcategories.length} value={form.subcategory} onChange={e=>{setForm({...form,subcategory:e.target.value});setMaterialError('');}}>{!selectedSubcategories.length&&<option value="">Select an item first</option>}{selectedSubcategories.map(row=><option key={row[2]} value={row[2]}>{row[2]==='-'?'General':row[2]}</option>)}</select></label><label>Quantity ({selectedItem?.[3]||'Unit'})<input type="number" min="0" max={selectedItem?availableQtyForUnitScope(form.item,selectedSubcategory,Number(selectedItem[4]||0),multiUnit?(activeUnit||(stockOutGarmentUnit||'__common__')):'') : undefined} value={form.qty||''} placeholder="0" onChange={e=>setForm({...form,qty:Number(e.target.value)})}/>{selectedItem&&(()=>{const scope=multiUnit?(activeUnit||(stockOutGarmentUnit||'__common__')):'';const avail=availableQtyForUnitScope(form.item,selectedSubcategory,Number(selectedItem[4]||0),scope);return <small style={{display:'block',marginTop:4,color:avail>0?'#0f766e':'#dc2626',fontWeight:600}}>Available: {avail} {selectedItem[3]}</small>;})()}</label>
         {stockOutSaleMode==='sale'&&<>
           <label>Customer Name *<input list="material-sale-customers" value={stockOutSaleForm.customer} onChange={e=>setStockOutSaleForm(f=>({...f,customer:e.target.value}))} placeholder="Select or type customer"/><datalist id="material-sale-customers">{customerSuggestions.map(name=><option key={name} value={name}/>)}</datalist></label>
           <label>Customer Phone<input value={stockOutSaleForm.customerPhone} onChange={e=>setStockOutSaleForm(f=>({...f,customerPhone:e.target.value}))} placeholder="Optional"/></label>
@@ -1314,7 +1370,8 @@ const saveScanStockIn=async()=>{
       }}/>
       {stockOutMenu&&createPortal(<div className="dropdown-menu material-item-action-menu" role="menu" style={{position:'fixed',top:stockOutMenu.top,left:stockOutMenu.left,zIndex:18000}} onClick={e=>e.stopPropagation()}>
         {(()=>{const sale=materialSales.find(s=>s.stockOutId===stockOutMenu.row[0]);return <>
-          <button type="button" role="menuitem" className="dropdown-item" onClick={()=>{const row=stockOutMenu.row;setStockOutMenu(null);if(sale){setSelectedMaterialSaleId(sale.id);setSalePaymentDraft(null);setSalePaymentError('');}else{setViewStockOutEntry(row);}}}><FileText size={14}/> {sale?'View / Pay / Bill':'View'}</button>
+          <button type="button" role="menuitem" className="dropdown-item" onClick={()=>{const row=stockOutMenu.row;setStockOutMenu(null);if(sale){setPrintMaterialSale(sale);}else{setViewStockOutEntry(row);}}}><Printer size={14}/> {sale?'View / Print Receipt':'View'}</button>
+          {sale&&<button type="button" role="menuitem" className="dropdown-item" onClick={()=>{setStockOutMenu(null);setSelectedMaterialSaleId(sale.id);setSalePaymentError('');const pend=materialSalePending(sale);setSalePaymentDraft(pend>0?{id:crypto.randomUUID(),date:today(),amount:pend,mode:'Cash',remarks:''}:null);}}><FileText size={14}/> Pay Balance</button>}
           {sale&&<button type="button" role="menuitem" className="dropdown-item" onClick={()=>{setStockOutMenu(null);openMaterialSaleSms(sale);}}><MessageSquare size={14}/> Send SMS</button>}
         </>;})()}
         <button type="button" role="menuitem" className="dropdown-item" onClick={()=>{const row=stockOutMenu.row;setStockOutMenu(null);openEditStockOut(row);}}><Pencil size={14}/> Edit</button>
@@ -1353,6 +1410,12 @@ const saveScanStockIn=async()=>{
               <label>Mode<select value={salePaymentDraft.mode} onChange={e=>setSalePaymentDraft({...salePaymentDraft,mode:e.target.value})}><option>Cash</option><option>UPI</option><option>Bank</option></select></label>
               <label>Remarks<input value={salePaymentDraft.remarks||''} onChange={e=>setSalePaymentDraft({...salePaymentDraft,remarks:e.target.value})} placeholder="Optional"/></label>
               <label>Payment Proof (optional)<input type="file" accept="image/*,.pdf" onChange={async e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;try{const att=await readAndCompressAttachment(f);setSalePaymentDraft(d=>d?{...d,proofFile:att.dataUrl,proofFileName:att.name}:d);setSalePaymentError('');}catch(err){setSalePaymentError(err instanceof Error?err.message:'Unable to attach file.');}}}/>{salePaymentDraft.proofFileName&&<small style={{display:'flex',alignItems:'center',gap:8,marginTop:4,color:'#15803d'}}>{salePaymentDraft.proofFileName} <button type="button" className="outline mini-action" onClick={()=>setSalePaymentDraft(d=>d?{...d,proofFile:undefined,proofFileName:undefined}:d)}>Remove</button></small>}</label>
+            </div>
+            <div style={{marginTop:10,padding:'8px 12px',background:'#f0fdf4',border:'1px solid #bbf7d0',borderRadius:8,fontSize:13,display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+              <span>Pending: <strong>{money(materialSalePending(selectedMaterialSale))}</strong> · Paying now: <strong>{money(Math.max(0,Number(salePaymentDraft.amount||0)))}</strong></span>
+              <span style={{color:Math.max(0,materialSalePending(selectedMaterialSale)-Math.max(0,Number(salePaymentDraft.amount||0)))>0?'#b45309':'#15803d',fontWeight:800}}>
+                Remaining Balance: {money(Math.max(0,Math.round((materialSalePending(selectedMaterialSale)-Math.max(0,Number(salePaymentDraft.amount||0)))*100)/100))}
+              </span>
             </div>
             {salePaymentError&&<p role="alert" className="stock-form-error">{salePaymentError}</p>}
             <div className="form-actions" style={{padding:'12px 0 0'}}>
@@ -1558,23 +1621,38 @@ const saveScanStockIn=async()=>{
         <div className="form-actions"><button autoFocus type="button" className="outline" onClick={()=>setItemDelete(null)}>{itemDelete.blocked?'Close':'Cancel'}</button>{!itemDelete.blocked&&<button type="button" className="danger-btn" onClick={confirmItemDelete}><Trash2 size={16}/> Delete Item</button>}</div>
       </article></div>,document.body)}
       {itemMenu&&createPortal(<div className="dropdown-menu material-item-action-menu" role="menu" style={{position:'fixed',top:itemMenu.top,left:itemMenu.left,zIndex:18000}} onClick={event=>event.stopPropagation()}>
-        <button type="button" role="menuitem" className="dropdown-item" onClick={()=>{const row=itemMenu.row;const pack=materialPackInfo(row);setEditItem({original:row,code:row[0],name:row[1],subcategory:row[2],unit:row[3],packUnit:pack?.packUnit||'',packSize:pack?.packSize||0});setEditItemError('');setItemMenu(null)}}><Pencil size={14}/> Edit</button>
+        <button type="button" role="menuitem" className="dropdown-item" onClick={()=>{const row=itemMenu.row;const pack=materialPackInfo(row);setEditItem({original:row,code:row[0],name:row[1],subcategory:row[2],unit:row[3],packUnit:pack?.packUnit||'',packSize:pack?.packSize||0,quantity:Number(row[4]||0)});setEditUnitConfirm(false);setEditItemError('');setItemMenu(null)}}><Pencil size={14}/> Edit</button>
         <button type="button" role="menuitem" className="dropdown-item danger" onClick={()=>{const row=itemMenu.row;setItemMenu(null);deleteItem(row)}}><Trash2 size={14}/> Delete</button>
       </div>,document.body)}
       {editItem&&createPortal(<div className="stock-modal-overlay material-entry-overlay"><article className="card measurement-form entry-modal item-head-modal" role="dialog" aria-modal="true" aria-label="Edit material item" onClick={event=>event.stopPropagation()}>
         <div className="form-title"><div><h2>Edit material item</h2><p>Item code, name, unit and pack conversion apply to all subcategories of this material.</p></div><button className="outline" onClick={()=>setEditItem(null)}>Close</button></div>
         <div className="form-grid">
           <label>Item code<input value={editItem.code} onChange={event=>setEditItem({...editItem,code:event.target.value})}/></label>
-          <label>Item name<input disabled={editFamilyUsed} value={editItem.name} onChange={event=>setEditItem({...editItem,name:event.target.value})}/></label>
-          <label>Subcategory<input disabled={editVariantUsed} value={editItem.subcategory} onChange={event=>setEditItem({...editItem,subcategory:event.target.value})}/></label>
-          <label>Unit<select disabled={editFamilyUsed} value={editItem.unit} onChange={event=>setEditItem({...editItem,unit:event.target.value})}>{Array.from(new Set(['Piece','Meter','Kg','Box','Roll',editItem.unit])).map(unit=><option key={unit}>{unit}</option>)}</select></label>
+          <label>Item name<input disabled={editFamilyStockOutUsed} value={editItem.name} onChange={event=>setEditItem({...editItem,name:event.target.value})}/></label>
+          <label>Subcategory<input disabled={editVariantStockOutUsed} value={editItem.subcategory} onChange={event=>setEditItem({...editItem,subcategory:event.target.value})}/></label>
+          <label>Unit<select value={editItem.unit} onChange={event=>setEditItem({...editItem,unit:event.target.value})}>{Array.from(new Set(['Piece','Meter','Kg','Box','Roll',editItem.unit])).map(unit=><option key={unit}>{unit}</option>)}</select></label>
           <label>Purchase / Pack unit (optional)<select value={editItem.packUnit} onChange={event=>setEditItem({...editItem,packUnit:event.target.value,packSize:event.target.value?editItem.packSize:0})}><option value="">None (direct {editItem.unit})</option>{['Box','Roll','Pack','Carton','Bundle'].filter(u=>u!==editItem.unit).map(u=><option key={u} value={u}>{u}</option>)}</select></label>
           {editItem.packUnit&&<label>{editItem.unit} per {editItem.packUnit}<input type="number" min="1" step="any" value={editItem.packSize||''} onChange={event=>setEditItem({...editItem,packSize:Number(event.target.value)})} placeholder={`e.g. 500`}/></label>}
-          <label>Available quantity<div className="readonly-field">{formatMaterialAvailableQty(Number(normalizedItems.find(row=>materialKey(row[1],row[2])===materialKey(editItem.original[1],editItem.original[2]))?.[4]||0),editItem.original[3],editItem.packUnit&&editItem.packSize>0?{packUnit:editItem.packUnit,packSize:editItem.packSize}:null)}</div></label>
+          <label>Available quantity ({editItem.unit})<input type="number" min="0" step={editItem.unit==='Piece'?'1':'any'} value={editItem.quantity} onChange={event=>setEditItem({...editItem,quantity:Number(event.target.value)})}/></label>
         </div>
-        {editFamilyUsed&&<p className="job-quality-note">Recorded stock history locks the item name and unit. Used subcategory names are also protected. You can update the item code and pack conversion.</p>}
+        {editFamilyStockOutUsed
+          ?<p className="job-quality-note">Stock Out history exists — Item name and used Subcategory names are locked. You can still update Item code, Unit (with confirmation), Pack conversion, and Available quantity (records a Stock Adjustment).</p>
+          :editFamilyUsed&&<p className="job-quality-note">Only Stock In exists (no Stock Out yet) — all fields are editable. Renaming Item or Subcategory updates matching Stock In history, and changing Available quantity records a Stock Adjustment.</p>}
         {editItemError&&<p className="stock-form-error" role="alert">{editItemError}</p>}
-        <div className="form-actions"><button className="outline" onClick={()=>setEditItem(null)}>Cancel</button><button className="primary" onClick={saveItemEdit}><Save size={15}/> Save Changes</button></div>
+        <div className="form-actions"><button className="outline" onClick={()=>{setEditItem(null);setEditUnitConfirm(false);}}>Cancel</button><button className="primary" onClick={()=>saveItemEdit(false)}><Save size={15}/> Save Changes</button></div>
+      </article></div>,document.body)}
+      {editItem&&editUnitConfirm&&createPortal(<div className="stock-modal-overlay material-entry-overlay" style={{zIndex:19000}} onClick={()=>setEditUnitConfirm(false)}><article className="card measurement-form entry-modal" style={{maxWidth:500,width:'94vw'}} role="dialog" aria-modal="true" aria-label="Confirm material changes" onClick={e=>e.stopPropagation()}>
+        <div className="form-title"><div><h2>Confirm Material Changes</h2><p>Please review the updates below before saving.</p></div><button type="button" className="outline" onClick={()=>setEditUnitConfirm(false)}>Close</button></div>
+        <ul style={{margin:'8px 0 12px',paddingLeft:18,fontSize:13,color:'#1e293b',lineHeight:1.6}}>
+          {editItem.name.trim()!==editItem.original[1]&&<li><strong>Item name:</strong> {editItem.original[1]} → <strong>{editItem.name.trim()}</strong> (updates Stock In history)</li>}
+          {(editItem.subcategory.trim()||'-')!==editItem.original[2]&&<li><strong>Subcategory:</strong> {editItem.original[2]} → <strong>{editItem.subcategory.trim()||'-'}</strong> (updates Stock In history)</li>}
+          {editFamilyUsed&&editItem.unit.trim()!==editItem.original[3]&&<li><strong>Unit:</strong> {editItem.original[3]} → <strong>{editItem.unit.trim()}</strong> (all subcategories; future Stock In/Out &amp; Sales use {editItem.unit.trim()}{materialSales.some(s=>s.item===editItem.original[1])?'; past printed bills keep '+editItem.original[3]:''})</li>}
+          {Number(editItem.quantity)!==Number(editItem.original[4]||0)&&<li><strong>Available quantity:</strong> {editItem.original[4]||0} → <strong>{editItem.quantity}</strong> ({Number(editItem.quantity)>Number(editItem.original[4]||0)?`+${Math.round((Number(editItem.quantity)-Number(editItem.original[4]||0))*10000)/10000} Stock In adjustment`:`-${Math.round((Number(editItem.original[4]||0)-Number(editItem.quantity))*10000)/10000} Stock Out adjustment`})</li>}
+        </ul>
+        <div className="form-actions">
+          <button type="button" className="outline" onClick={()=>setEditUnitConfirm(false)}>Cancel</button>
+          <button type="button" className="primary" onClick={()=>saveItemEdit(true)}><Save size={15}/> Yes, Save Changes</button>
+        </div>
       </article></div>,document.body)}
       {showAddItem&&createPortal(<div className="stock-modal-overlay material-entry-overlay"><article className="card measurement-form entry-modal item-head-modal" role="dialog" aria-modal="true" aria-label="Add item" onClick={e=>e.stopPropagation()}><div className="form-title"><div><h2>Add item</h2><p>Add an item with multiple subcategories. Choose an existing item name to add more subcategories.</p></div></div>
       <div className="form-grid">

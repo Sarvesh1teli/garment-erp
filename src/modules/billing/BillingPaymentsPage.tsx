@@ -161,6 +161,9 @@ export function InvoiceDocument({invoice,company,garment,sales}:{invoice:Invoice
   const invoiceCommerce=useCommerce();
   const invoicePayments=invoiceCommerce?.payments.filter(payment=>payment.invoiceNo===invoice.invoiceNo)||[];
   const invoiceAdvance=invoicePayments.reduce((sum,payment)=>sum+(payment.advanceAmount||0),0);
+  const invoiceCashPaid=Math.round(invoicePayments.reduce((sum,payment)=>sum+Number(payment.amount||0),0)*100)/100;
+  const invoiceSettlementDiscount=Math.round(invoicePayments.filter(payment=>payment.mode!=='Return credit').reduce((sum,payment)=>sum+Number(payment.discount||0),0)*100)/100;
+  const invoiceBalancePending=Math.max(0,Math.round((invoice.totalAmount-invoiceCashPaid-invoiceSettlementDiscount)*100)/100);
   const cgst=invoice.taxableAmount*invoice.cgst/100,sgst=invoice.taxableAmount*invoice.sgst/100;
   const garmentName=(invoice.product||'').replace(/\s*\([^)]*\)\s*$/,'');
   const items = extractInvoiceItems(invoice, sales);
@@ -227,22 +230,22 @@ export function InvoiceDocument({invoice,company,garment,sales}:{invoice:Invoice
 
             return (
               <div key={gName} style={{ marginBottom: gIdx < garmentNames.length - 1 ? 16 : 10, pageBreakInside: 'avoid' }}>
-                <div style={{ background: '#f1f5f9', padding: '6px 10px', border: '1.5px solid #0f172a', borderBottom: 'none', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontWeight: 800, fontSize: 13, textTransform: 'uppercase', color: '#0f172a', letterSpacing: '0.5px' }}>
+                <div style={{ background: '#eff6ff', padding: '6px 10px', border: '1.5px solid #1e3a8a', borderBottom: 'none', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontWeight: 800, fontSize: 13, textTransform: 'uppercase', color: '#1e3a8a', letterSpacing: '0.5px' }}>
                     👔 {gName}
                   </span>
-                  <span style={{ fontWeight: 700, fontSize: 11, color: '#334155' }}>
-                    Total: <strong style={{ color: '#0284c7' }}>{totalGarmentQty} Pcs</strong> • Subtotal: <strong>{money(totalGarmentAmount)}</strong>
+                  <span style={{ fontWeight: 700, fontSize: 11, color: '#1e40af' }}>
+                    Total: <strong style={{ color: '#1d4ed8' }}>{totalGarmentQty} Pcs</strong> • Subtotal: <strong>{money(totalGarmentAmount)}</strong>
                   </span>
                 </div>
                 <table className="doc-table matrix-table" style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'center' }}>
                   <thead>
                     <tr>
-                      <th style={{ width: 130, textAlign: 'left', fontWeight: 800, background: '#e2e8f0', color: '#0f172a' }}>Size</th>
+                      <th style={{ width: 130, textAlign: 'left', fontWeight: 800, background: '#dbeafe', color: '#1e3a8a' }}>Size</th>
                       {activeSizes.map(sz => (
-                        <th key={sz} style={{ textAlign: 'center', fontWeight: 800, background: '#f1f5f9', color: '#0f172a' }}>{sz}</th>
+                        <th key={sz} style={{ textAlign: 'center', fontWeight: 800, background: '#eff6ff', color: '#1e3a8a' }}>{sz}</th>
                       ))}
-                      <th style={{ width: 95, textAlign: 'right', fontWeight: 800, background: '#e2e8f0', color: '#0f172a' }}>Total</th>
+                      <th style={{ width: 95, textAlign: 'right', fontWeight: 800, background: '#dbeafe', color: '#1e3a8a' }}>Total</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -335,9 +338,23 @@ export function InvoiceDocument({invoice,company,garment,sales}:{invoice:Invoice
                   </div>
                 </>
               )}
-              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0 2px', fontSize: 14, fontWeight: 800, color: '#0284c7' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0 4px', fontSize: 14, fontWeight: 800, color: '#1d4ed8', borderBottom: '1px solid #dbeafe' }}>
                 <span>Final Grand Total:</span>
                 <span>₹{Number(invoice.totalAmount || 0).toLocaleString('en-IN')}</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0', fontSize: 12, borderBottom: '1px solid #e2e8f0', color: '#15803d' }}>
+                <span>Paid Amount:</span>
+                <strong>₹{invoiceCashPaid.toLocaleString('en-IN')}</strong>
+              </div>
+              {invoiceSettlementDiscount > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0', fontSize: 12, borderBottom: '1px solid #e2e8f0', color: '#b45309' }}>
+                  <span>Discount / Waiver:</span>
+                  <strong>₹{invoiceSettlementDiscount.toLocaleString('en-IN')}</strong>
+                </div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0 2px', fontSize: 12.5, fontWeight: 700, color: invoiceBalancePending > 0 ? '#b45309' : '#15803d' }}>
+                <span>Balance Pending:</span>
+                <strong>₹{invoiceBalancePending.toLocaleString('en-IN')}</strong>
               </div>
             </div>
           </div>
@@ -401,6 +418,39 @@ export function InvoiceDocument({invoice,company,garment,sales}:{invoice:Invoice
 export function PaymentDocument({payment,invoice,company,payments=[]}:{payment:InvoicePayment;invoice?:Invoice;company:CompanySettings;payments?:InvoicePayment[]}){
   const entry=invoice?paymentBalanceHistory(invoice,payments.length?payments:[payment]).find(row=>row.payment.id===payment.id):undefined;
   if(invoice){const items:InvoiceItem[]=invoice.items?.length?invoice.items:[{amount:invoice.grossAmount??invoice.taxableAmount??invoice.totalAmount,garment:invoice.product,size:'',qty:Number(invoice.qty)||1,rate:invoice.rate||((invoice.grossAmount??invoice.taxableAmount??invoice.totalAmount)/Math.max(1,Number(invoice.qty)||1)),gender:'Common'}];return <CommerceReceiptDocument company={company} payment={payment} payments={payments.length?payments:[payment]} sale={{id:payment.id,invoice,status:'dispatched',lines:items.map(item=>({stockKey:'',owner:'general',party:invoice.customer,gender:item.gender||'Common',garment:item.garment,size:item.size,colour:item.colour,productId:item.productId,productName:item.productName,brand:item.brand,quantity:item.qty,rate:item.rate}))}}/>;}
+  const isAdvanceDeposit = !invoice && (payment.invoiceNo === payment.reference || (payment.remarks || '').toLowerCase().includes('advance'));
+  if (isAdvanceDeposit) {
+    return (
+      <div className="tax-doc receipt-doc compact-sales-invoice" style={{border:'1.5px solid #1e3a8a',borderRadius:8,overflow:'hidden',background:'#fff',padding:0}}>
+        <div style={{padding:'10px 16px',borderBottom:'1.5px solid #1e3a8a'}}><CompanyPrintHeader company={company}/></div>
+        <h1 style={{margin:0,background:'#dbeafe',color:'#1e3a8a',textAlign:'center',fontSize:13,fontWeight:800,letterSpacing:'0.7px',padding:'7px 12px',borderBottom:'1px solid #93c5fd',textTransform:'uppercase'}}>SCHOOL ADVANCE PAYMENT RECEIPT</h1>
+        <div className="doc-meta" style={{background:'#f8fbff'}}>
+          <div><b>Receipt No</b><span>{paymentReceiptNumber(payment)}</span></div>
+          <div><b>Date</b><span>{displayDate(payment.date)}</span></div>
+          <div><b>Payment Type</b><span>Advance Deposit</span></div>
+          <div><b>Mode</b><span>{payment.mode}</span></div>
+          <div><b>Amount Received</b><span style={{color:'#1e3a8a',fontWeight:800}}>{money(payment.amount)}</span></div>
+        </div>
+        <div className="doc-parties single">
+          <div>
+            <h3 style={{background:'#eff6ff',color:'#1e3a8a',borderBottom:'1px solid #bfdbfe'}}>Advance Receipt Details</h3>
+            <p><b>School / Customer:</b> {payment.customer}</p>
+            <p><b>Reference:</b> {payment.reference||'-'}</p>
+            <p><b>Remarks:</b> {payment.remarks||'Advance deposit'}</p>
+            <div style={{marginTop:10,padding:'10px 12px',background:'#eff6ff',border:'1px solid #93c5fd',borderRadius:6,display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+              <span style={{fontWeight:700,color:'#1e3a8a'}}>Advance Credit Added</span>
+              <strong style={{fontSize:16,color:'#1e3a8a'}}>{money(payment.amount)}</strong>
+            </div>
+          </div>
+        </div>
+        <div className="doc-footer" style={{borderTop:'1px solid #bfdbfe'}}>
+          <div><b>Received with thanks</b><p style={{color:'#1e3a8a',fontWeight:800}}>{money(payment.amount)}</p></div>
+          <div><h3>For, {company.name}</h3><span>Authorized Signatory</span></div>
+        </div>
+        <div style={{padding:'6px 14px',background:'#f8fafc'}}><SalaryPrintFooter/></div>
+      </div>
+    );
+  }
   return <div className="tax-doc receipt-doc" style={{border:'1.5px solid #1e3a8a',borderRadius:8,overflow:'hidden',background:'#fff',padding:0}}><div style={{padding:'10px 16px',borderBottom:'1.5px solid #1e3a8a'}}><CompanyPrintHeader company={company}/></div><h1 style={{margin:0,background:'#dbeafe',color:'#1e3a8a',textAlign:'center',fontSize:12.5,fontWeight:800,letterSpacing:'0.7px',padding:'6px 12px',borderBottom:'1px solid #93c5fd',textTransform:'uppercase'}}>INVOICE PAYMENT RECEIPT</h1><div className="doc-meta"><div><b>Receipt</b><span>{paymentReceiptNumber(payment)}</span></div><div><b>Date</b><span>{displayDate(payment.date)}</span></div><div><b>Invoice</b><span>{payment.invoiceNo}</span></div><div><b>Mode</b><span>{payment.mode}</span></div><div><b>Paid this time</b><span>{money(payment.amount)}</span></div></div><div className="doc-parties single"><div><h3>Customer details</h3><p><b>Customer:</b> {payment.customer}</p><p><b>Reference:</b> {payment.reference||'-'}</p><p><b>Remarks:</b> {payment.remarks||'-'}</p><p><b>Billed amount:</b> —</p><p><b>Previously paid:</b> {entry?money(entry.paidBefore):'-'}</p><p><b>Discount this time:</b> {money(payment.discount||0)}</p><p><b>Balance after this payment:</b> {entry?money(entry.balanceAfter):'-'}</p></div></div><div className="doc-footer"><div><b>Received with thanks</b><p>{money(payment.amount)}</p></div><div><h3>For, {company.name}</h3><span>Authorized Signatory</span></div></div><div style={{padding:'6px 14px',background:'#f8fafc'}}><SalaryPrintFooter/></div></div>;
 }
 
@@ -439,6 +489,15 @@ export function BillingPaymentsPage({company,customers,schools,students,navParam
   const [correction,setCorrection]=useState<InvoicePayment|null>(null),[correctionDiscount,setCorrectionDiscount]=useState(0),[correctionReason,setCorrectionReason]=useState(''),[correctionAmount,setCorrectionAmount]=useState(0);
   const [smsPayment,setSmsPayment]=useState<InvoicePayment|null>(null);
   const [smsInvoice,setSmsInvoice]=useState<Invoice|null>(null);
+  const [schoolCollectionMenu,setSchoolCollectionMenu]=useState<{number:string;date:string;school:string;top:number;left:number}|null>(null);
+  useEffect(()=>{
+    if(!schoolCollectionMenu)return;
+    const close=()=>setSchoolCollectionMenu(null);
+    const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape')setSchoolCollectionMenu(null);};
+    window.addEventListener('click',close);
+    window.addEventListener('keydown',onKey);
+    return()=>{window.removeEventListener('click',close);window.removeEventListener('keydown',onKey);};
+  },[schoolCollectionMenu]);
   const [schoolSales]=useCommerceState<StockSale[]>('garment-stock-sales',[]);
   const [schoolCollections,setSchoolCollections]=useCommerceState<string[][]>('garment-school-collections',[]);
   const [form,setForm]=useState<Invoice>(()=>emptyInvoice(customers));
@@ -684,6 +743,8 @@ export function BillingPaymentsPage({company,customers,schools,students,navParam
     const mode = schoolPayment.paymentMode;
     let finalRemarks = schoolPayment.remarks?.trim() || '';
 
+    let previewPaymentRecord: InvoicePayment | null = null;
+
     // If Invoice Settlement
     if (collectionType === 'invoice') {
       const pendingSchoolInvoices = invoices
@@ -714,6 +775,7 @@ export function BillingPaymentsPage({company,customers,schools,students,navParam
             remarks: finalRemarks || (discAmt > 0 ? `Settled via ${receipt} (incl. ${money(discAmt)} discount)` : `Settlement via receipt ${receipt}`)
           };
           const updatedPaid = paidFor(targetInv.invoiceNo) + payAmt + discAmt;
+          previewPaymentRecord = newPayment;
           setPayments(current => [newPayment, ...current]);
           setInvoices(current => current.map(item =>
             item.invoiceNo === targetInv.invoiceNo
@@ -763,6 +825,18 @@ export function BillingPaymentsPage({company,customers,schools,students,navParam
         }
 
         if (newPayList.length > 0) {
+          previewPaymentRecord = {
+            createdAt: new Date().toISOString(),
+            id: receipt,
+            date: paymentDate,
+            invoiceNo: settledInvNos.join(', '),
+            customer: schoolName,
+            mode,
+            amount: amountToCollect,
+            discount: settlementDiscount,
+            reference: receipt,
+            remarks: finalRemarks || `Payment for ${settledInvNos.join(', ')}`,
+          };
           setPayments(current => [...newPayList, ...current]);
           setInvoices(current => current.map(item =>
             invoiceStatusUpdates[item.invoiceNo]
@@ -796,6 +870,19 @@ export function BillingPaymentsPage({company,customers,schools,students,navParam
       remarks: ''
     });
     setSelectedInvoiceNo('all');
+    setShowSchoolPayment(false);
+    setPaymentPreview(previewPaymentRecord || {
+      createdAt: new Date().toISOString(),
+      id: receipt,
+      date: paymentDate,
+      invoiceNo: receipt,
+      customer: schoolName,
+      mode,
+      amount: amountToCollect,
+      discount: settlementDiscount,
+      reference: receipt,
+      remarks: finalRemarks,
+    });
     const msgDiscount = settlementDiscount > 0 ? ` (Settlement Discount: ${money(settlementDiscount)})` : '';
     setMessage(`Recorded collection receipt ${receipt} (${money(amountToCollect)})${msgDiscount} for ${schoolName}.`);
     setTimeout(() => setMessage(''), 4000);
@@ -814,16 +901,40 @@ export function BillingPaymentsPage({company,customers,schools,students,navParam
     if(paymentHistoryTo&&payment.date>paymentHistoryTo)return false;
     return true;
   }).map(payment=>[paymentReceiptNumber(payment),payment.date,payment.invoiceNo,payment.customer,money(invoices.find(invoice=>invoice.invoiceNo===payment.invoiceNo)?.totalAmount||0),money(payment.amount),money(historicalBalance(payment)),payment.discount?money(payment.discount):'-',payment.reference,money(payment.advanceAmount||0),money(cashPaymentAmount(payment))]);
+  const schoolNamesSet=new Set([...schools.map(school=>school.name),...schoolCollections.map(row=>row[2])]);
   const schoolReceipts=schoolCashReceipts(unitPayments,schoolCollections,schools.map(school=>school.name)).filter(receipt=>{
     if(!inFinancialYear(receipt.date,invoiceFilterYear))return false;
     if(receipt.payment)return paymentMatchesUnit(receipt.payment);
     const school=schools.find(s=>s.name===receipt.school);
     return matchesActiveUnit(school?.garmentUnit,activeUnit,multiUnit);
   });
-  const schoolRows=schoolReceipts.map(receipt=>{
+  const advanceOnlySchoolReceipts=unitPayments.filter(payment=>{
+    if(!inFinancialYear(payment.date,invoiceFilterYear))return false;
+    if(!schoolNamesSet.has(payment.customer))return false;
+    if((payment.advanceAmount||0)<=0||cashPaymentAmount(payment)>0)return false;
+    return !schoolReceipts.some(r=>r.payment?.id===payment.id);
+  }).map(payment=>({
+    number:paymentReceiptNumber(payment),
+    date:payment.date,
+    school:payment.customer,
+    mode:payment.mode||'Advance',
+    amount:0,
+    advanceApplied:Number(payment.advanceAmount||0),
+    remarks:payment.remarks||`Advance applied to ${payment.invoiceNo}`,
+    payment,
+    collection:undefined as string[]|undefined,
+  }));
+  const allSchoolHistoryReceipts=[
+    ...schoolReceipts.map(r=>({...r,advanceApplied:Number(r.payment?.advanceAmount||0)})),
+    ...advanceOnlySchoolReceipts,
+  ].sort((a,b)=>b.date.localeCompare(a.date)||b.number.localeCompare(a.number,undefined,{numeric:true}));
+  const schoolRows=allSchoolHistoryReceipts.map(receipt=>{
     const linked=receipt.payment?[receipt.payment.invoiceNo]:unitPayments.filter(payment=>payment.reference===receipt.number&&payment.customer===receipt.school&&payment.date===receipt.date).map(payment=>payment.invoiceNo);
     const totals=receiptInvoiceTotals(linked,invoices,unitPayments);
-    return [receipt.number,receipt.date,receipt.school,totals?money(totals.total):'—',money(receipt.amount),totals?money(receipt.payment?historicalBalance(receipt.payment):unitPayments.filter(payment=>payment.reference===receipt.number&&payment.customer===receipt.school&&payment.date===receipt.date).reduce((sum,payment)=>sum+historicalBalance(payment),0)):'—',receipt.remarks];
+    const paidLabel=receipt.advanceApplied>0
+      ?(receipt.amount>0?`${money(receipt.amount)} (+${money(receipt.advanceApplied)} Adv)`:`${money(0)} (Adv: ${money(receipt.advanceApplied)})`)
+      :money(receipt.amount);
+    return [receipt.number,receipt.date,receipt.school,totals?money(totals.total):'—',paidLabel,totals?money(receipt.payment?historicalBalance(receipt.payment):unitPayments.filter(payment=>payment.reference===receipt.number&&payment.customer===receipt.school&&payment.date===receipt.date).reduce((sum,payment)=>sum+historicalBalance(payment),0)):'—',receipt.remarks];
   });
   const schoolTotal=schoolReceipts.reduce((sum,receipt)=>sum+receipt.amount,0);
   const activeSchools=schools.filter(s=>s.status==='Active'&&matchesActiveUnit(s.garmentUnit,activeUnit,multiUnit));
@@ -1092,24 +1203,21 @@ export function BillingPaymentsPage({company,customers,schools,students,navParam
       const schoolBillDiscount=schoolInvoices.filter(invoice=>invoice.totalAmount>0).reduce((sum,invoice)=>sum+(invoice.discount||0),0);
       const allSchoolBillDiscount=invoices.filter(invoice=>invoice.totalAmount>0&&inFinancialYear(invoice.invoiceDate,invoiceFilterYear)&&schools.some(school=>school.name===invoice.customer)).reduce((sum,invoice)=>sum+(invoice.discount||0),0);
       const schoolAdvance = availableSchoolAdvances(selSchool,schoolCollections,payments,today()).reduce((sum,row)=>sum+row.available,0);
+      const allSchoolAdvance = Array.from(schoolNamesSet).reduce((sum,name)=>sum+availableSchoolAdvances(name,schoolCollections,payments,today()).reduce((s,row)=>s+row.available,0),0);
 
       return (
         <>
           <Stats onSelect={title=>{if(title==='Discounted')setShowDiscounts(true);else if(title==='Pending Due'||title==='Balance Due'){setInvoiceFilterSchool(selSchool||'All');setInvoiceFilterStatus('Outstanding');setTab('invoices');}}} className="discount-summary-metrics" values={selSchool ? [
-            ['Receipts', String(schoolColls.filter(receipt=>receipt.amount>0).length), `for ${selSchool}`],
-            ['Total Collected', money(schoolCollTotal), `for ${selSchool}`],
-            ['Discounted', money(schoolDiscounted+schoolBillDiscount), 'bill discounts / settlement waivers'],
-            [
-              schoolPending > 0 ? 'Pending Due' : schoolAdvance > 0 ? 'Advance Credit' : 'Balance Due',
-              money(schoolPending > 0 ? schoolPending : schoolAdvance > 0 ? schoolAdvance : 0),
-              schoolPending > 0 ? 'outstanding due' : schoolAdvance > 0 ? 'available credit' : 'fully cleared'
-            ],
+            ['Total Collected', money(schoolCollTotal), `${schoolColls.filter(receipt=>receipt.amount>0).length} receipt${schoolColls.filter(receipt=>receipt.amount>0).length===1?'':'s'} · ${selSchool}`],
+            ['Advance Credit', money(schoolAdvance), schoolAdvance > 0 ? 'available credit' : 'no advance balance'],
+            ['Discounted', money(schoolDiscounted+schoolBillDiscount), 'discounts / waivers'],
+            ['Pending Due', money(schoolPending), schoolPending > 0 ? 'outstanding due' : 'fully cleared'],
             ['Total Invoiced', money(schoolBilled), `${schoolInvoices.length} invoice${schoolInvoices.length === 1 ? '' : 's'}`]
           ] : [
             ['Receipts', String(schoolReceipts.filter(receipt=>receipt.amount>0).length), 'all school collections'],
             ['Total Collected', money(schoolTotal), 'across all schools'],
             ['Discounted', money(allSchoolDiscounted+allSchoolBillDiscount), 'across all schools'],
-            ['Selected School', 'All Schools', 'select school below'],
+            ['Advance Credit', money(allSchoolAdvance), 'available across schools'],
             ['Schools', String(schools.length), 'registered institutions']
           ]}/>
 
@@ -1272,22 +1380,58 @@ export function BillingPaymentsPage({company,customers,schools,students,navParam
             title="School collection history"
             copy="School invoice payments and collection receipts, including advances and refunds."
             headers={['RECEIPT', 'DATE', 'SCHOOL', 'BILLED', 'PAID THIS TIME', 'BALANCE AFTER PAYMENT', 'REMARKS']}
-            rows={schoolRows.filter(row=>(!collectionSchool||row[2]===collectionSchool)&&(!collectionFrom||row[1]>=collectionFrom)&&(!collectionTo||row[1]<=collectionTo)&&(!collectionMode||schoolReceipts.some(receipt=>receipt.number===row[0]&&receipt.date===row[1]&&receipt.school===row[2]&&receipt.mode===collectionMode)))}
+            rows={schoolRows.filter(row=>(!collectionSchool||row[2]===collectionSchool)&&(!collectionFrom||row[1]>=collectionFrom)&&(!collectionTo||row[1]<=collectionTo)&&(!collectionMode||allSchoolHistoryReceipts.some(receipt=>receipt.number===row[0]&&receipt.date===row[1]&&receipt.school===row[2]&&receipt.mode===collectionMode)))}
             actions={row => {
-              const receipt=schoolReceipts.find(receipt=>receipt.number===row[0]&&receipt.date===row[1]&&receipt.school===row[2]);
-              if(receipt?.payment)return <button className="outline mini-action" onClick={()=>setPaymentPreview(receipt.payment!)}><Printer size={14}/> Receipt</button>;
               return (
-              <div className="table-actions">
-                <button
-                  className="outline mini-action danger"
-                  title="Delete Collection"
-                  onClick={() => deleteSchoolCollection(row[0])}
-                >
-                  <Trash2 size={14}/>
-                </button>
-              </div>
-            );}}
+                <div className="dropdown-action-cell">
+                  <button
+                    type="button"
+                    className="outline mini-action dropdown-trigger"
+                    onClick={e => {
+                      e.stopPropagation();
+                      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                      setSchoolCollectionMenu(cur => cur?.number === row[0] && cur?.date === row[1] && cur?.school === row[2] ? null : { number: row[0], date: row[1], school: row[2], top: rect.bottom + 4, left: Math.max(8, rect.right - 175) });
+                    }}
+                  >
+                    Actions <span className="dropdown-arrow" />
+                  </button>
+                </div>
+              );
+            }}
           />
+          {schoolCollectionMenu && (() => {
+            const receipt = allSchoolHistoryReceipts.find(r => r.number === schoolCollectionMenu.number && r.date === schoolCollectionMenu.date && r.school === schoolCollectionMenu.school);
+            if (!receipt) return null;
+            const linkedPayments = receipt.payment ? [receipt.payment] : unitPayments.filter(p => p.reference === receipt.number && p.customer === receipt.school && p.date === receipt.date);
+            const resolvedPayment: InvoicePayment = receipt.payment || {
+              createdAt: receipt.date,
+              id: receipt.number,
+              date: receipt.date,
+              invoiceNo: linkedPayments.map(p => p.invoiceNo).filter(Boolean).join(', ') || receipt.number,
+              customer: receipt.school,
+              mode: receipt.mode || 'Cash',
+              amount: receipt.amount,
+              discount: linkedPayments.reduce((s, p) => s + (p.discount || 0), 0),
+              reference: receipt.number,
+              remarks: receipt.remarks || '',
+            };
+            return createPortal(
+              <div className="dropdown-menu material-item-action-menu" role="menu" style={{ position: 'fixed', top: schoolCollectionMenu.top, left: schoolCollectionMenu.left, zIndex: 18000 }} onClick={e => e.stopPropagation()}>
+                <button type="button" role="menuitem" className="dropdown-item" onClick={() => { setSchoolCollectionMenu(null); setPaymentPreview(resolvedPayment); }}>
+                  <Printer size={14} /> View / Print Receipt
+                </button>
+                <button type="button" role="menuitem" className="dropdown-item" onClick={() => { setSchoolCollectionMenu(null); setSmsPayment(resolvedPayment); }}>
+                  <MessageCircle size={14} /> Send SMS
+                </button>
+                {!receipt.payment && (
+                  <button type="button" role="menuitem" className="dropdown-item danger" onClick={() => { const num = receipt.number; setSchoolCollectionMenu(null); deleteSchoolCollection(num); }}>
+                    <Trash2 size={14} /> Delete
+                  </button>
+                )}
+              </div>,
+              document.body
+            );
+          })()}
         </>
       );
     })()}

@@ -74,6 +74,45 @@ ipcMain.handle('save-pdf', async (event) => {
   }
 });
 
+ipcMain.handle('share-pdf-whatsapp', async (event, payload = {}) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win) throw new Error('Print window unavailable');
+  const rawName = String(payload?.filename || `ThreadFlow-${new Date().toISOString().slice(0, 10)}.pdf`);
+  const safeName = rawName.replace(/[^a-zA-Z0-9._-]+/g, '_');
+  const finalName = safeName.toLowerCase().endsWith('.pdf') ? safeName : `${safeName}.pdf`;
+  const outDir = path.join(app.getPath('temp'), 'ThreadFlow-PDFs');
+  fs.mkdirSync(outDir, { recursive: true });
+  const filePath = path.join(outDir, finalName);
+
+  try {
+    try { await win.webContents.emulateMediaType('print'); } catch {}
+    await new Promise(resolve => setTimeout(resolve, 250));
+    const data = await win.webContents.printToPDF({
+      printBackground: true,
+      pageSize: 'A4',
+      preferCSSPageSize: true,
+      printHeaderFooter: false,
+    });
+    fs.writeFileSync(filePath, data);
+
+    const digits = String(payload?.phone || '').replace(/\D/g, '');
+    const waPhone = digits.length === 10 ? `91${digits}` : digits.length >= 11 ? digits : '';
+    const msg = String(payload?.message || 'Please find the attached PDF from Teli ThreadFlow.');
+    const waUrl = waPhone
+      ? `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`
+      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+
+    await shell.openExternal(waUrl);
+    shell.showItemInFolder(filePath);
+    return { shared: true, filePath };
+  } finally {
+    try { await win.webContents.emulateMediaType(null); } catch {}
+    if (win && !win.isDestroyed()) {
+      win.focus();
+    }
+  }
+});
+
 if (hasLock) {
   app.on('second-instance', () => {
     if (!mainWindow) return;
